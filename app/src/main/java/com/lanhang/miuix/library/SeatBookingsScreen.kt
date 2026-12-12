@@ -63,6 +63,13 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 fun SeatBookingsScreen(
     onOpenSignCode: () -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * 外部刷新信号：从签到码页回来时宿主把它 +1，列表立刻重拉一次。
+     *
+     * 第一百零四轮：扫码签到是**服务端**改的订单状态，留在组合里的旧列表不会自己知道；
+     * 用户反馈「扫完码预约状态不刷新，只有手动刷新才有效」就是因为它。
+     */
+    refreshKey: Int = 0,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -74,7 +81,7 @@ fun SeatBookingsScreen(
     var reload by remember { mutableIntStateOf(0) }
     var syncing by remember { mutableStateOf(false) }
 
-    LaunchedEffect(reload) {
+    LaunchedEffect(reload, refreshKey) {
         loading = true
         try {
             bookings = withContext(Dispatchers.IO) { LibrarySeatApi.myBookings() }
@@ -365,7 +372,11 @@ private fun BookingCard(
  * 于是签到器吃完码之后本机毫无感知，用户自然以为没签上。
  */
 @Composable
-fun SeatSignCodeScreen(modifier: Modifier = Modifier) {
+fun SeatSignCodeScreen(
+    modifier: Modifier = Modifier,
+    /** 签到成功（签到器吃掉码、服务端已置为已签到）后回调，宿主负责退回「我的预约」并刷新 */
+    onSignedIn: () -> Unit = {},
+) {
     val context = LocalContext.current
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     var loading by remember { mutableStateOf(true) }
@@ -423,6 +434,10 @@ fun SeatSignCodeScreen(modifier: Modifier = Modifier) {
             if (ok) {
                 signed = true
                 retrying = false
+                // 第一百零四轮：先让「已签到成功」露一下脸，再自动退回「我的预约」；
+                // 回去时宿主会把刷新信号 +1，列表立刻重拉（用户反馈「扫完码不会自动返回」）
+                delay(1_200)
+                onSignedIn()
                 return@LaunchedEffect
             }
         }

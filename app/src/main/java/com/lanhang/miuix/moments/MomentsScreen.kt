@@ -1,6 +1,7 @@
 package com.lanhang.miuix.moments
 
 import android.net.Uri
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.SpanStyle
@@ -77,6 +79,8 @@ import com.lanhang.miuix.ui.miuix.refreshTexts
 import com.lanhang.miuix.ui.miuix.showMiuixConfirm
 import com.lanhang.miuix.ui.miuix.showMiuixInput
 import com.lanhang.miuix.ui.miuix.showMiuixInfo
+import com.lanhang.miuix.ui.motion.Motion
+import com.lanhang.miuix.ui.motion.pressable
 import com.lanhang.miuix.ui.shell.ReportListScroll
 import com.lanhang.miuix.session.Session
 import com.lanhang.miuix.ui.shell.ScrollToTop
@@ -302,6 +306,8 @@ fun MomentsScreen(
                                 onImage = onImage,
                                 onOpenProfile = onOpenProfile,
                                 postMenuEnabled = postMenuEnabled,
+                                // 新动态插入/删除时整张卡片让位滑动
+                                modifier = Modifier.animateItem(),
                             )
                             // 2026-10-25 用户要求：不同帖子之间加一条分隔线
                             if (index < items.lastIndex) {
@@ -451,18 +457,30 @@ private fun MomentActionChip(
 ) {
     val tint = if (accent) Color(0xFFE94634) else MiuixTheme.colorScheme.onSurfaceVariantSummary
     val fill = if (accent) Color(0x1AE94634) else MiuixTheme.colorScheme.surfaceContainerHigh
+    // 点赞后图标弹一下并保持略大：状态变化有「落点」，不是瞬间换色
+    val iconScale by animateFloatAsState(
+        targetValue = if (accent) 1.15f else 1f,
+        animationSpec = Motion.PressSpring,
+        label = "actionIconScale",
+    )
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
             .background(fill)
-            .clickable(onClick = onClick)
+            // 点赞/评论胶囊：按下去缩到 0.9，松手弹簧回位
+            .pressable(onClick = onClick, scale = 0.9f)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             painter = painterResource(iconRes),
             contentDescription = null,
-            modifier = Modifier.size(15.dp),
+            modifier = Modifier
+                .size(15.dp)
+                .graphicsLayer {
+                    scaleX = iconScale
+                    scaleY = iconScale
+                },
             tint = tint,
         )
         Spacer(Modifier.width(5.dp))
@@ -483,6 +501,7 @@ private fun MomentCard(
     onCommentDelete: (CommentEntry) -> Unit,
     onImage: (List<String>, List<String>, Int, android.graphics.Rect?) -> Unit,
     postMenuEnabled: Boolean = true,
+    modifier: Modifier = Modifier,
 ) {
     // MomentItem.likes/comments 是普通可变列表（非 Compose 状态），
     // 靠 revision 变化时重新快照，才能让点赞/评论立刻反映到界面
@@ -499,7 +518,7 @@ private fun MomentCard(
     val time = item.feed.create_dt?.let { timeFormat.format(Date(it)) }.orEmpty()
 
     Card(
-        modifier = Modifier
+        modifier = modifier
             .padding(horizontal = 12.dp, vertical = 6.dp)
             // 长按卡片 = 我的动态菜单（删除自己发布的内容）；普通点击不拦截，图片/评论照旧。
             // 个人主页里 postMenuEnabled = false：长按整张卡片**什么都不做**，

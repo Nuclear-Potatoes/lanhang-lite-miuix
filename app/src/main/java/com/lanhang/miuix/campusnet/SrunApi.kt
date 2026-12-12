@@ -116,6 +116,16 @@ object SrunApi {
     /** 只用 `disableHtmlEscaping`：info 的键序必须是 username/password/ip/acid/enc_ver，不能变 */
     private val json = GsonBuilder().disableHtmlEscaping().create()
 
+    /**
+     * 上一次真正连通过门户的网络。
+     *
+     * 多网卡 / Wi-Fi 刚重连时，`allNetworks` 里可能同时挂着几张网卡，
+     * 而只有其中一张能到 `10.1.88.4`。记住成功的那张，后续请求和 [localIpv4]
+     * 都优先用它，保证「签名里的 ip」和「请求实际出口」是同一个（服务端按 IP 找会话）。
+     */
+    @Volatile
+    private var lastGoodNetwork: Network? = null
+
     data class NetStatus(
         val online: Boolean,
         val username: String? = null,
@@ -145,11 +155,11 @@ object SrunApi {
     // ==================== 查询 ====================
 
     /**
-     * 在线状态。**连不上门户会抛 [ApiException]**（文案 = 未连接校园网），
+     * 在线状态。**连不上门户会抛 [ApiException]**（文案 = 网络不可达），
      * 连得上但没登录则返回 `online = false` —— 这两种情况对用户的含义完全不同。
      */
     fun status(context: Context): NetStatus {
-        val root = call("/cgi-bin/rad_user_info", emptyMap(), portalClient(context, probe = true))
+        val root = call("/cgi-bin/rad_user_info", emptyMap(), portalRoutes(context, probe = true))
         if (root.str("error") != "ok") return NetStatus(online = false)
         return NetStatus(
             online = true,
@@ -182,40 +192,65 @@ object SrunApi {
     fun localIpv4(context: Context): String? {
         val cm = context.getSystemService(ConnectivityManager::class.java)
         if (cm != null) {
+            // 优先用「上一次真正连通过门户」的那张网卡：多网卡 / Wi-Fi 刚重连时，
+            // 这能保证签名里的 ip 和请求实际出口是同一个。
+            lastGoodNetwork?.let { ipv4Of(cm, it) }?.let { return it }
             val fromCampusNet = runCatching {
-                val network = campusNetwork(cm) ?: return@runCatching null
-                cm.getLinkProperties(network)?.linkAddresses
-                    ?.map { it.address }
-                    ?.filterIsInstance<Inet4Address>()
-                    ?.firstOrNull { !it.isLoopbackAddress }
-                    ?.hostAddress
+                candidateNetworks(cm).firstOrNull()?.let { ipv4Of(cm, it) }
             }.getOrNull()
             if (fromCampusNet != null) return fromCampusNet
         }
         return interfaceIpv4()
     }
 
+    /** 取某个网络的 IPv4；没有（只有 IPv6 / 正在断开）返回 null */
+    private fun ipv4Of(cm: ConnectivityManager, network: Network): String? = runCatching {
+        cm.getLinkProperties(network)?.linkAddresses
+            ?.map { it.address }
+            ?.filterIsInstance<Inet4Address>()
+            ?.firstOrNull { !it.isLoopbackAddress && !it.isLinkLocalAddress }
+            ?.hostAddress
+    }.getOrNull()
+
     /**
-     * 校园网网卡：`allNetworks` 里挑 WiFi / 以太网，以太网优先（宿舍网线最稳）。
+     * 候选校园网网卡，按「最可能是校园网」排序。
      *
      * 为什么不用 `activeNetwork`：见 [localIpv4] 的实测记录 —— 未认证的校园网没有默认路由，
      * 系统会把默认网络判成蜂窝，`activeNetwork` 指的就是蜂窝。
+     *
+     * 为什么是**列表**而不是单张：2026-11-28 用户反馈「连着 NCHU_Wireless 却提示
+     * 无法连接认证服务器」，而手机浏览器能打开 `http://10.1.88.4`。浏览器走默认网络，
+     * App 走的是绑定网卡 —— 一旦 `allNetworks` 里挑中的不是实际连着校园网的那张
+     * （Wi-Fi 刚重连留下旧网络对象 / 同时挂着别的 Wi-Fi 或网卡），请求就发不出去。
+     * 所以这里把所有候选都排出来，由 [call] 逐个重试。
+     *
+     * 排序信号：
+     * - 上次连通的门户网卡置顶（最可靠）；
+     * - IPv4 为 `10.x`（校园网常见网段）优先；
+     * - 没有 `NET_CAPABILITY_INTERNET` 的优先 —— 未认证的校园网正是这种「连上但没网」状态；
+     * - 以太网略优先于 Wi-Fi（宿舍网线最稳）。
      *
      * `allNetworks` 在 API 31 被标了 deprecated，官方替代是 `registerNetworkCallback` 的异步回调；
      * 认证是「用户点一下就要结果」的同步流程，为此改成回调会引入状态机，不值得。
      * 它的行为在新系统上没变，继续用，仅压掉警告。
      */
     @Suppress("DEPRECATION")
-    private fun campusNetwork(cm: ConnectivityManager): Network? {
-        val ranked = runCatching { cm.allNetworks }.getOrNull().orEmpty().mapNotNull { network ->
+    private fun candidateNetworks(cm: ConnectivityManager): List<Network> {
+        val scored = runCatching { cm.allNetworks }.getOrNull().orEmpty().mapNotNull { network ->
             val caps = cm.getNetworkCapabilities(network) ?: return@mapNotNull null
-            when {
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> 0
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> 1
-                else -> return@mapNotNull null
-            } to network
+            val wifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+            val eth = caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+            if (!wifi && !eth) return@mapNotNull null
+            // 没有 IPv4 的网卡连 IP 都填不出来，绑上去也没用
+            val ip = ipv4Of(cm, network) ?: return@mapNotNull null
+            var score = 0
+            if (network == lastGoodNetwork) score -= 100
+            if (ip.startsWith("10.")) score -= 8
+            if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) score -= 4
+            if (eth) score -= 2
+            score to network
         }
-        return ranked.minByOrNull { it.first }?.second
+        return scored.sortedBy { it.first }.map { it.second }
     }
 
     /**
@@ -237,33 +272,66 @@ object SrunApi {
     }.getOrNull()
 
     /**
-     * 给门户请求用的客户端：**绑定到校园网网卡**。
+     * 一条门户请求路线：绑定到某张网卡的客户端（[network] 为 null 表示系统默认网络）。
+     */
+    private class Route(
+        val client: OkHttpClient,
+        val network: Network?,
+        val label: String,
+    )
+
+    /**
+     * 门户请求的候选客户端：**每张候选网卡一个绑定客户端**，最后追加未绑定的默认网络兜底。
      *
      * 光有正确的 IP 不够 —— socket 还得从那张网卡出去。不绑的话，双网卡时系统会把
      * 请求丢给蜂窝（默认路由在它那儿），`10.1.88.4` 连不上，用户看到的就是「未连接校园网」
      * 或者一直转圈。`Network.getSocketFactory()` 创建的 socket 会自动绑到该网络（API 23+）。
      *
-     * 找不到 WiFi/以太网时退回普通客户端（比直接失败好，至少行为不比原来差）。
+     * 兜底的默认网络不能省：部分 ROM 在开启 VPN / 应用联网控制时，绑定网卡的 socket
+     * 反而连不上，而不绑定的请求走默认路由仍有机会成功。
      */
-    private fun portalClient(context: Context, probe: Boolean): OkHttpClient {
+    private fun portalRoutes(context: Context, probe: Boolean): List<Route> {
         val base = if (probe) probeHttp else http
-        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return base
-        val network = runCatching { campusNetwork(cm) }.getOrNull()
-        if (network == null) {
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+            ?: return listOf(Route(base, null, "默认网络"))
+        val networks = runCatching { candidateNetworks(cm) }.getOrNull().orEmpty()
+        if (networks.isEmpty()) {
             // 没有 WiFi/以太网：多半是只用流量，或者手机还没连校园网。走默认网络至少能给出
             // 「未连接校园网」而不是卡死；这条日志是排查时区分「没连网」和「连了但绑错网卡」的关键。
-            Log.d(TAG, "portalClient: 未找到 WiFi/以太网网卡，使用默认网络")
-            return base
+            Log.d(TAG, "portalRoutes: 未找到 WiFi/以太网网卡，使用默认网络")
+            return listOf(Route(base, null, "默认网络"))
         }
-        val interfaceName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            runCatching { cm.getLinkProperties(network)?.interfaceName }.getOrNull()
+        // 候选一般只有 1~2 张；限制上限，避免每张都超时把等待时间拉得太长
+        val routes = networks.take(3).mapNotNull { network ->
+            val ip = ipv4Of(cm, network).orEmpty()
+            val name = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                runCatching { cm.getLinkProperties(network)?.interfaceName }.getOrNull()
+            } else {
+                null
+            }
+            val caps = runCatching { cm.getNetworkCapabilities(network) }.getOrNull()
+            runCatching { base.newBuilder().socketFactory(network.socketFactory).build() }
+                .onSuccess {
+                    Log.d(
+                        TAG,
+                        "portalRoutes: ${name ?: "net"} ip=$ip " +
+                            "internet=${caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)} " +
+                            "validated=${caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)}",
+                    )
+                }
+                .onFailure { Log.d(TAG, "portalRoutes: 绑定 ${name ?: "net"} 失败: ${it.message}") }
+                .map { Route(it, network, name ?: "net") }
+                .getOrNull()
+        }
+        // 兜底：系统默认网络。部分 ROM（开启 VPN / 应用联网控制）下绑定网卡的 socket
+        // 反而连不上，不绑定的请求走默认路由还有机会成功。
+        // 但如果默认网络本身就是某张候选网卡，就不必再试一遍（同样的出口，只会多等一个超时）。
+        val active = runCatching { cm.activeNetwork }.getOrNull()
+        return if (routes.any { it.network == active }) {
+            routes
         } else {
-            null
+            routes + Route(base, null, "默认网络")
         }
-        Log.d(TAG, "portalClient: 绑定校园网网卡 ${interfaceName ?: "unknown"}")
-        return runCatching {
-            base.newBuilder().socketFactory(network.socketFactory).build()
-        }.getOrDefault(base)
     }
 
     /**
@@ -271,29 +339,32 @@ object SrunApi {
      * 读不到返回 null，由调用方退回已保存的值 / 默认值。
      */
     fun detectAcId(context: Context): String? {
-        val client = portalClient(context, probe = true).newBuilder()
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .build()
         val request = Request.Builder().url("$PORTAL/").header("User-Agent", USER_AGENT).get().build()
-        return try {
-            client.newCall(request).execute().use { resp ->
-                val location = resp.header("Location").orEmpty()
-                val body = resp.body?.string().orEmpty()
-                val pattern = Regex("ac_id=(\\d+)")
-                val id = (pattern.find(location) ?: pattern.find(body))?.groupValues?.get(1)
-                // ac_id 抽不到会让后面拿空串去登录 → 门户只回一句 login_error，看不出根因
-                Log.d(
-                    TAG,
-                    "detectAcId: http=${resp.code} ac_id=${id ?: "<未取到>"} " +
-                        "location=${location.take(160)}"
-                )
-                id
+        val pattern = Regex("ac_id=(\\d+)")
+        for (route in portalRoutes(context, probe = true)) {
+            val client = route.client.newBuilder()
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .build()
+            try {
+                client.newCall(request).execute().use { resp ->
+                    lastGoodNetwork = route.network ?: lastGoodNetwork
+                    val location = resp.header("Location").orEmpty()
+                    val body = resp.body?.string().orEmpty()
+                    val id = (pattern.find(location) ?: pattern.find(body))?.groupValues?.get(1)
+                    // ac_id 抽不到会让后面拿空串去登录 → 门户只回一句 login_error，看不出根因
+                    Log.d(
+                        TAG,
+                        "detectAcId via ${route.label}: http=${resp.code} ac_id=${id ?: "<未取到>"} " +
+                            "location=${location.take(160)}"
+                    )
+                    return id
+                }
+            } catch (e: IOException) {
+                Log.d(TAG, "detectAcId via ${route.label} 失败: ${e.javaClass.simpleName} ${e.message}")
             }
-        } catch (e: IOException) {
-            Log.d(TAG, "detectAcId 失败: ${e.javaClass.simpleName} ${e.message}")
-            null
         }
+        return null
     }
 
     // ==================== 认证 ====================
@@ -322,23 +393,25 @@ object SrunApi {
      * 读不到（门户改版 / 网络抖动）返回 null，由调用方退回 [FALLBACK_DOMAINS]。
      */
     fun detectDomains(context: Context, acId: String): List<String>? {
-        val client = portalClient(context, probe = true)
         val request = Request.Builder()
             .url("$PORTAL/srun_portal_pc?ac_id=$acId")
             .header("User-Agent", USER_AGENT)
             .get()
             .build()
-        return try {
-            client.newCall(request).execute().use { resp ->
-                val html = resp.body?.string().orEmpty()
-                val domains = parseDomains(html)
-                Log.d(TAG, "detectDomains: ac_id=$acId domains=$domains")
-                domains.takeIf { it.isNotEmpty() }
+        for (route in portalRoutes(context, probe = true)) {
+            try {
+                route.client.newCall(request).execute().use { resp ->
+                    lastGoodNetwork = route.network ?: lastGoodNetwork
+                    val html = resp.body?.string().orEmpty()
+                    val domains = parseDomains(html)
+                    Log.d(TAG, "detectDomains via ${route.label}: ac_id=$acId domains=$domains")
+                    return domains.takeIf { it.isNotEmpty() }
+                }
+            } catch (e: IOException) {
+                Log.d(TAG, "detectDomains via ${route.label} 失败: ${e.javaClass.simpleName} ${e.message}")
             }
-        } catch (e: IOException) {
-            Log.d(TAG, "detectDomains 失败: ${e.javaClass.simpleName} ${e.message}")
-            null
         }
+        return null
     }
 
     /**
@@ -384,8 +457,8 @@ object SrunApi {
         ip: String,
         domains: List<String> = FALLBACK_DOMAINS,
     ): LoginResult {
-        // 三个请求共用一个绑定到校园网的客户端，避免各建一份连接池
-        val client = portalClient(context, probe = false)
+        // 所有请求共用同一组候选客户端，避免各建一份连接池
+        val routes = portalRoutes(context, probe = false)
         // 用户自己填了完整账号（`学号@域`）就按它来，不再拼域、也不再换域重试：
         // 否则会对同一个名字重复发好几次，可能撞上服务端的失败次数限制（E2533）。
         val explicit = username.contains('@')
@@ -394,7 +467,7 @@ object SrunApi {
             // 门户把「输入框里的账号」和「下拉框里的域」拼起来发给服务端
             // （Portal.js: `portal.userInfo.username + portal.userInfo.domain`）
             val full = if (explicit) username else username + domain
-            val root = loginOnce(client, full, password, acId, ip)
+            val root = loginOnce(routes, full, password, acId, ip)
             val error = root.str("error").orEmpty()
             if (error == "ok") {
                 val suc = root.str("suc_msg").orEmpty()
@@ -431,13 +504,13 @@ object SrunApi {
      * 因为「用户不存在」需要换域重试，不能当成异常直接抛出去。
      */
     private fun loginOnce(
-        client: OkHttpClient,
+        routes: List<Route>,
         username: String,
         password: String,
         acId: String,
         ip: String,
     ): JsonObject {
-        val challenge = challenge(client, username, ip)
+        val challenge = challenge(routes, username, ip)
         val hmd5 = if (USE_LEGACY_HMD5) {
             SrunCrypto.md5Hex(password + challenge)
         } else {
@@ -466,7 +539,7 @@ object SrunApi {
                 "name" to "Android",
                 "double_stack" to "0",
             ),
-            client = client,
+            routes = routes,
         )
     }
 
@@ -481,15 +554,15 @@ object SrunApi {
         val root = call(
             "/cgi-bin/srun_portal",
             mapOf("action" to "logout", "username" to username, "ip" to ip, "ac_id" to acId),
-            client = portalClient(context, probe = false),
+            routes = portalRoutes(context, probe = false),
         )
         val error = root.str("error").orEmpty()
         if (error != "ok") throw ApiException(-1, errorText(error, root))
         return root.str("suc_msg").orEmpty()
     }
 
-    private fun challenge(client: OkHttpClient, username: String, ip: String): String {
-        val root = call("/cgi-bin/get_challenge", mapOf("username" to username, "ip" to ip), client)
+    private fun challenge(routes: List<Route>, username: String, ip: String): String {
+        val root = call("/cgi-bin/get_challenge", mapOf("username" to username, "ip" to ip), routes)
         val error = root.str("error").orEmpty()
         if (error != "ok") {
             Log.d(TAG, "get_challenge 被拒: error=$error ip=$ip body=$root")
@@ -519,15 +592,18 @@ object SrunApi {
     // ==================== 请求与解析 ====================
 
     /**
-     * 发一次 JSONP 请求。
+     * 发一次 JSONP 请求，**按候选网络逐个重试**。
      *
-     * 连不上门户（`IOException`）统一翻译成「未连接校园网」，因为这是最常见的原因；
+     * 连不上门户（`IOException`）统一翻译成网络类文案，因为这是最常见的原因：
+     * - 有 Wi-Fi/以太网候选但全部失败 → 「认证服务器无响应」，并提示 VPN / 应用联网权限
+     *   （这两种情况下浏览器能开、App 请求却发不出去）；
+     * - 连候选网卡都没有 → 「未连接校园网，请先连接 NCHU_Wireless」。
      * 解析失败单独给「返回数据异常」，避免把服务端改版误报成网络问题。
      */
     private fun call(
         path: String,
         params: Map<String, String>,
-        client: OkHttpClient = http,
+        routes: List<Route> = listOf(Route(http, null, "默认网络")),
     ): JsonObject {
         val ts = System.currentTimeMillis()
         val urlBuilder = (PORTAL + path).toHttpUrl().newBuilder()
@@ -541,13 +617,31 @@ object SrunApi {
             .get()
             .build()
 
-        val text = try {
-            client.newCall(request).execute().use { resp -> resp.body?.string().orEmpty() }
-        } catch (e: IOException) {
-            Log.d(TAG, "call $path 失败: ${e.javaClass.simpleName} ${e.message}")
-            throw ApiException(-1, TextRef.Res(R.string.campus_net_unreachable), e)
+        var lastError: IOException? = null
+        for (route in routes) {
+            // 注意：ApiException 也是 IOException。解析（unwrap）必须放在 try **外面**，
+            // 否则「返回数据异常」会被当成网络失败吞掉，再拿去重试下一张网卡。
+            val text = try {
+                route.client.newCall(request).execute().use { resp -> resp.body?.string().orEmpty() }
+            } catch (e: IOException) {
+                lastError = e
+                Log.d(TAG, "call $path 失败 via ${route.label}: ${e.javaClass.simpleName} ${e.message}")
+                continue
+            }
+            // 记住这条路线：后续请求和 localIpv4 都优先复用它，保证 IP 与出口一致
+            if (route.network != null) lastGoodNetwork = route.network
+            Log.d(TAG, "call $path 成功 via ${route.label}")
+            return unwrap(text)
         }
-        return unwrap(text)
+        val onCampusNet = routes.any { it.network != null }
+        throw ApiException(
+            -1,
+            TextRef.Res(
+                if (onCampusNet) R.string.campus_net_unreachable_on_wifi
+                else R.string.campus_net_unreachable
+            ),
+            lastError,
+        )
     }
 
     /** 剥掉 `jsonp_123({...})` 外壳；也兼容服务端直接回纯 JSON */

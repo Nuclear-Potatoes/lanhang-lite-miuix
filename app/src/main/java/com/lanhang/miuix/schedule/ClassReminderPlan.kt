@@ -1,12 +1,10 @@
 package com.lanhang.miuix.schedule
 
 import com.lanhang.miuix.widget.ScheduleWidgetData
-import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
-import java.time.temporal.ChronoUnit
 
 /**
  * 「接下来该在哪些时刻提醒」的计算 —— 纯逻辑，不碰 AlarmManager、不写文件。
@@ -23,7 +21,7 @@ object ClassReminderPlan {
     /** 预排窗口：今天起 7 个日历天。跨周自然覆盖，不需要「周一重排」这种特判 */
     const val WINDOW_DAYS = 7
 
-    /** 窗口内最多排多少个闹钟（7 天 × 11 节 = 77 是理论上限，留余量后截断） */
+    /** 窗口内最多排多少个闹钟（7 天 × 12 节 = 84 是理论上限，留余量后截断） */
     const val MAX_SLOTS = 64
 
     /**
@@ -35,7 +33,7 @@ object ClassReminderPlan {
     data class Slot(
         /** 提醒所属日期 */
         val date: LocalDate,
-        /** 起始节次（1..11），同时决定通知 id */
+        /** 起始节次（1..12），同时决定通知 id */
         val period: Int,
         /** 上课时刻（毫秒） */
         val startAt: Long,
@@ -63,22 +61,11 @@ object ClassReminderPlan {
     /**
      * 某一天落在第几教学周；`null` = 不在学期内（假期 / 还没开学），调用方据此**不排闹钟**。
      *
-     * 小组件的 [ScheduleWidgetData.load] 会把日期**钳制**到学期区间（假期也照样返回末周的数据），
-     * 所以这里必须先自己判一次边界，否则整个暑假都会按末周的课天天响。
+     * 周次解析统一走 [ScheduleWidgetData.semesterWeekOf]：它和课表页、桌面小组件用的是
+     * 同一套 anchor / 缓存时间口径。这里若再自己拿缓存里的 `currentWeek` 当「今天」平移，
+     * 几周不刷新就会漂移，学期边界判断与真实周次对不上。
      */
-    fun semesterWeekOf(date: LocalDate): Int? {
-        val info = ScheduleRepository.loadCached()?.data?.weekInfo ?: return null
-        val start = info.startWeek?.trim()?.toIntOrNull() ?: 1
-        val end = info.endWeek?.trim()?.toIntOrNull() ?: 20
-        val cached = info.currentWeek?.trim()?.toIntOrNull() ?: 1
-        val first = minOf(start, end)
-        val last = maxOf(start, end)
-        val base = cached.coerceIn(first, last)
-        val todayMonday = LocalDate.now().with(DayOfWeek.MONDAY)
-        val delta = ChronoUnit.WEEKS.between(todayMonday, date.with(DayOfWeek.MONDAY)).toInt()
-        val week = base + delta
-        return if (week in first..last) week else null
-    }
+    fun semesterWeekOf(date: LocalDate): Int? = ScheduleWidgetData.semesterWeekOf(date)
 
     /** 某一天全部槽位（**不做时间过滤**，供触发时二次校验用） */
     fun slotsOn(date: LocalDate, advanceMinutes: Int): List<Slot> {

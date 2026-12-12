@@ -1,6 +1,563 @@
 > **交接文档（2026-11-15）**：项目根 `lanhang-miuix\HANDOFF.md` 是给新对话用的上手文档 —— 当前状态、构建与发版命令、功能地图、踩坑清单、待办。本文档继续按轮次记录细节。
 >
-> **本文档已知缺漏**：① 缺 `## 80.` 与 `## 81.` 两轮记录（代码与 `VERSION.md` 已有，要点见 HANDOFF.md 第七节）；② 缺 `## 55.`（历史遗漏）。
+> **补记（2026-11-28）**：`## 55.` / `## 80.` / `## 81.` / `## 87.` 四段原始记录已在历史整理中丢失，
+> 现依据 `VERSION.md`、提交说明与代码内注释重建。四节标题均带「（补记）」，正文开头说明取证来源，
+> 没有当时的用户原话与验证截图时不虚构 —— 引用这几节时请以代码现状为准。
+> 另：`## 61.` 仍缺 —— 第 60 轮（2026-11-03）与第 62 轮（2026-11-04）之间没有任何可考记录，
+> `VERSION.md` 与提交历史也找不到对应条目，故不擅自补写。另把误写成 `### 71.` 的一节提到二级标题、
+> 把 `## 69.11` 发版块改回 `## 70.`（两处均在正文留有整理说明）。
+
+## 104. 第一百零四轮（2026-12-13）：图书馆座位预约两处真机反馈修复（本地包，未 push）
+
+### 104.1 用户真机实测反馈
+
+1. 点「预约」提示「预约失败」，但「我的预约」里实际有一条记录；
+2. 扫签到码成功后预约状态不刷新，签到码页也不自动返回，只有手动刷新才有效。
+
+### 104.2 问题一：成功却报失败 —— 回查条件太严
+
+第七十六轮已经加过「失败后回查」，真机上仍然漏，三个原因：
+
+- `confirmedBookingId` 要求 `beginAt == beginEpoch` **精确相等**，服务端取整或时区差几秒就对不上；
+- 只查一次，而服务端建单常有几百毫秒事务延迟，紧跟下单查经常还是空列表；
+- `result != "success"` 是大小写敏感比较，服务端换个写法（`Success` / `1` / `true`）就误判失败。
+
+现在：
+
+- 成功判据放宽：`success` 忽略大小写、`"1"` / `"true"`、或已经给了 `bookingId` 都算成功；
+- 下单前先记一份「已存在的待签到订单 id」；
+- 失败回查 3 次（间隔 0.6s / 1.2s 递增）：先按「开始时间 ±5 分钟」匹配，再按
+  「下单后新出现的待签到订单」兜底（时间戳完全对不上也能认出来）；
+- 每轮回查都把 `pending=id@开始时间/status` 写进 `LibrarySeatApi` 日志，真机排查能直接
+  看到服务端到底建没建单；
+- 顺带兼容服务端下发毫秒时间戳（`> 1e11` 自动折算成秒），否则 `beginAt` 与 `beginTime`
+  差三个数量级，任何匹配都不可能成立。
+
+### 104.3 问题二：签到成功后不刷新、不自动返回
+
+根因：`SeatSignCodeScreen` 轮询到 `CODE == ok` 只把 `signed = true`，既不通知上一页也不返回；
+「我的预约」的组合还留在 `MiuiNavStack` 里，`LaunchedEffect(reload)` 不会重跑，列表一直停在「待签到」。
+
+现在：
+
+- `SeatSignCodeScreen` 新增 `onSignedIn` 回调：成功时先让「已签到成功」显示 1.2 秒，再自动退回；
+- `SeatBookingsScreen` 新增 `refreshKey` 参数，`LaunchedEffect(reload, refreshKey)` 一起做 key；
+- `WorkFragment` 维护 `bookingsRefresh`：从签到码页 `pop()` 出来时（自动返回或手动返回）都 +1，
+  回到列表立刻重拉，不用等 15 秒轮询。
+
+### 104.4 验证
+
+- 三变体 `assembleSelfRelease / plain / demo` 全部 `BUILD SUCCESSFUL`。
+- dex 静态自检：self / plain 含本轮新增日志字符串；demo 不含是**预期**的 ——
+  `book()` 首行 `BuildConfig.DEMO` 短路，R8 把真实接口那段整段裁掉了。
+- 模拟器启动后连续两次崩溃（qemu 进程消失），本轮未做装机验证；两条链路都依赖真实服务端，
+  本来也只能到真机验。
+- **待真机**：①预约一次看是否还误报失败，若仍报，`adb logcat -s LibrarySeatApi` 里的
+  `book 回查#N pending=...` 直接显示服务端有没有建单；②扫签到码，预期 1.2 秒后自动回到
+  「我的预约」且状态变「使用中」。
+
+### 104.5 产物
+
+| 文件 | 大小 | SHA256 前 16 位 |
+|---|---|---|
+| `lanhang-miuix-1.2.0-self.apk` | 8,819,675 | F8D0075F9A07EA32 |
+| `lanhang-miuix-1.2.0-plain.apk` | 4,406,268 | 399B987D1C913411 |
+| `lanhang-miuix-1.2.0-demo.apk` | 4,405,524 | C1DDA4E14DA5DD28 |
+
+版本号仍是 85 / 1.2.0（未 push，按「不 push 不改版本号」的规矩）。
+
+## 103. 第一百零三轮（2026-12-12）：赣青二课定位签到桥接 + 几处小清理（本地包，未 push）
+
+### 103.1 需求
+
+`HANDOFF.md` 第七节遗留的唯一功能缺口：二课 H5 的「定位签到」没桥接。站点在青新闻 App 里靠原生注入的
+`window.callOpenLocation` 取当前位置，我们的 WebView 里没有这个函数 —— 点定位签到要么抛 `TypeError`，
+要么永远停在「正在获取位置」。
+
+### 103.2 根因有两层（别只修一层）
+
+1. **桥不存在**：`callOpenLocation` 是青新闻 App 注入的，WebView 里 `typeof window.callOpenLocation` 就是 `undefined`。
+2. **定位权限从未申请**：第七十五轮虽然开了 `settings.setGeolocationEnabled(true)`、
+   `onGeolocationPermissionsShowPrompt` 也回了 `granted=true`，但本应用的定位权限**只有清单声明、
+   从来没有运行时申请**。系统没授权时 WebView 底层一样拿不到坐标，走标准 `navigator.geolocation`
+   的页面同样卡在「正在获取位置」。这和第九十三轮扫码的坑是同一类（声明 ≠ 申请）。
+
+### 103.3 改动
+
+- 新增 `ui/LocationBridge.kt`：
+  - `LocationBridge`（`@JavascriptInterface`，注入名 `LhLoc`）：`locate(type)` / `log(message)`；
+  - `WebLocation`：取点（GPS 与 NETWORK 同时请求单次更新，12 秒超时用上次已知点兜底，都没有才回 null，
+    不编造坐标）、WGS84 → GCJ-02 转换（国内偏移算法，直接给 WGS84 会偏几百米）、地名反查
+    （独立线程 + 1.2 秒超时，拿不到回空串，不阻塞取点回调）。
+- `ui/OaWebViewActivity.kt`：
+  - 新增 `LOCATION_BRIDGE_JS`：把 `window.callOpenLocation`、`CP2.getLocation`、`uni.getLocation`
+    三条路径统一接到 `LhLoc.locate`；回包 `{code:1,data:{...}}` 且顶层平铺一份经纬度，
+    兼容两种读法；回调函数声明 ≥2 个形参时按 `(lat, lng, res)` 调用，兼容「分开传」的写法；
+    与扫码桥一样 250ms 轮询补挂 30 秒（uni-app 单页路由不再触发 onPageFinished）。
+  - `startLocateForWeb()` / `fetchAndDeliverLocation()` / `deliverLocationSuccess/Failure()`：
+    JS 接口线程切主线程、权限申请（`REQUEST_WEB_LOCATION = 4005`）、取点回传。
+  - `onRequestPermissionsResult` 增加 4005 分支：同一个请求码同时收尾「原生桥的挂起请求」
+    与「H5 geolocation 的挂起 callback」，两条路径不会互相顶掉。
+  - `onGeolocationPermissionsShowPrompt` 改成「有权限才 granted，没有先申请、结果回来再 invoke」。
+  - `LhLoc` 与脚本只在 `jxmediacenter.com` 域名下注入，与扫码桥同一收口，其它站点不暴露定位接口。
+
+### 103.4 附带清理（`HANDOFF.md` 第七节代码层待办）
+
+- `res/values-en/strings.xml` 补齐 124 条缺失英文（此前 zh 787 / en 663，切到英文界面会整片显示中文）：
+  检查更新、一卡通充值引导、账号与安全、权限控制、通知设置、好友申请、私信、图书馆签到、上课提醒。
+  补后 787 = 787，无缺项、无重复 key。
+- `schedule/ClassReminderPlan.kt`：注释「7 天 × 11 节 = 77」「起始节次（1..11）」改为 12 节口径
+  （课表实际 12 节，`MAX_SLOTS = 64` 的截断逻辑本来就是对的，只是注释写错）。
+- `engine/net/ApiClient.kt`、`engine/net/MomentsApi.kt`：注释里明文的接口主机与路径改成
+  「同主站」描述，技术要点保留，代码零改动。
+- `moments/PublishMomentScreen.kt`：已选图片的 `AsyncImage` 换成 `SubcomposeAsyncImage` +
+  `ImageLoadingBox` 骨架，本地解码期间不再是透明格子。
+
+### 103.5 验证
+
+- 三变体 `assembleSelfRelease / assemblePlainRelease / assembleDemoRelease` 全部 `BUILD SUCCESSFUL`。
+- `engine-release.aar` 重建并复制到 `app\libs\engine.aar`（191,643 字节）。
+- 静态自检 `scratch\verify103\check_dex.py`：三个 APK 的 dex 里 `LhLoc` / `callOpenLocation` /
+  `__lhLocDeliver` / `LhScan` 全部命中（R8 会改类名，所以搜的是字符串常量）。
+- **待真机**：模拟器无外网，二课站点打不开，`callOpenLocation` 的真实调用约定（是不是 Promise、
+  回调几个参数、要不要 `data` 包裹）只能到真机用 logcat 确认。排查顺序：
+  先看有没有 `LhLoc: bridge installed`，再看 `LhLoc: intercept callOpenLocation`，
+  最后看 `location: 回传 lat=…`；三句缺哪句就对应「注入没到 / 站点没调 / 取点失败」。
+
+### 103.6 产物
+
+| 文件 | 大小 | SHA256 前 16 位 |
+|---|---|---|
+| `lanhang-miuix-1.2.0-self.apk` | 8,819,675 | 785C066B0888264F |
+| `lanhang-miuix-1.2.0-plain.apk` | 4,406,268 | 6E0D5F787E90F8B9 |
+| `lanhang-miuix-1.2.0-demo.apk` | 4,405,524 | 27AB5C44FA68C143 |
+
+版本号仍是 85 / 1.2.0（未 push，按「不 push 不改版本号」的规矩）。
+
+## 102. 第一百零二轮（2026-12-01）：新增 demo 演示版并一次产出三个变体（本地包，未 push）
+
+### 102.1 需求
+
+> 项目根放一个自用版和一个公开版，再加一个版本是演示版，可以在不登录的情况下进入你生成的测试课表，
+> 工作中需要访问网页的功能可以原样不动，工作圈生成几篇测试帖子展示，我的主页信息卡是测试用户，
+> 生成测试成绩填充成绩页面，通讯录生成测试名单，身份码功能填充测试二维码，不要连接云端，
+> 相册也用几个测试帖子填充，三个版本都放到项目根目录，文件名不要一样，自用版与公开版包名一致，
+> 演示版包名与前者不同
+
+### 102.2 构建
+
+- `app/build.gradle.kts` 增加第三个 flavor `demo`：
+  - `applicationId = "com.lanhang.miuix.demo"`（与 self/plain 的 `com.lanhang.miuix` 不同，可同机共存）；
+  - `resValue("string","app_name","蓝航Lite 演示版")`；
+  - 三个 flavor 都写 `buildConfigField("boolean","DEMO", "true"/"false")`，并打开 `buildFeatures.buildConfig`；
+  - 不引入融云 AAR。APK 文件名仍是 `lanhang-miuix-<versionName>-<flavor>.apk`。
+- 新增 `app/src/demo/java/com/lanhang/miuix/im/ImSupport.kt`（与 plain 同签名：ENABLED=false、空实现、空 Box）。
+- `mine/ContactsScreen.kt` 从 `src/self` 移回 `src/main`（它只经 `ImSupport.FriendChip` 取好友角标）；
+  self/plain/demo 三份 ImSupport 各补 `CONTACTS_ENABLED`，控制「我的 → 通讯录」入口。
+
+### 102.3 演示数据与短路
+
+新增 `app/src/main/java/com/lanhang/miuix/demo/DemoData.kt`：测试用户（林小航 / 20230001 / 航空工程学院 /
+学生 / 手机号）、第 8 周测试课表、两个学期测试成绩、5 篇工作圈帖子、2 篇「我发的」相册帖、9 人通讯录、
+身份码测试串（`DEMO|20230001|测试用户`，本地生成二维码）。
+
+用 `BuildConfig.DEMO` 在运行期分叉（self/plain 中为常量 false，R8 直接裁掉分支）：
+`LoginActivity`（免登录写 Session→goMain）、`App`、`ScheduleRepository`（返回内存课表、不刷新）、
+`GradesRepository`、`MomentFeedSource` / `MomentsFragment`、`UserInfoCache`、`MessagesScreen`、
+`ProfileHost`、`MineFragment`、`ContactsScreen`、`UpdatePrompt`（演示版不检查更新）。
+工作页 WebView 保持原样（用户明确允许）；设置里的「账号与安全 / 权限控制」不在演示清单内，保留原逻辑。
+
+### 102.4 产物（项目根 `lanhang-miuix\`）
+
+| 文件 | 包名 | 大小 | SHA256 前 12 位 |
+|---|---|---|---|
+| `lanhang-miuix-1.2.0-self.apk` | com.lanhang.miuix | 8,814,399 | EDEB8D24725E |
+| `lanhang-miuix-1.2.0-plain.apk` | com.lanhang.miuix | 4,403,180 | 8986F7A04C00 |
+| `lanhang-miuix-1.2.0-demo.apk` | com.lanhang.miuix.demo | 4,403,192 | 8217D1BE5FA4 |
+
+### 102.5 验证
+
+- 三个变体均 BUILD SUCCESSFUL；demo / plain dex 中 `io/rong` = 0，self 有。
+- 模拟器实测 demo：启动跳过登录；课表第 8 周周一至周五有多门测试课；「我的」资料卡为林小航 / 20230001 /
+  航空工程学院；成绩 8 门、加权 88.6，切学期后 7 门、84.3；工作圈 5 篇（含赞/评论与作者）；相册 2 篇；
+  通讯录「航空工程学院 9 人」可下钻；身份码显示姓名学号与二维码；`logcat` 无 FATAL。
+
+### 102.6 注意
+
+- demo 与 self/plain 包名不同，可共存；self 与 plain 仍互相覆盖。
+- 通讯录行不显示学号是 `UserInfoCache.merge` 的既有行为，本轮未改。
+- CI 仍只发布 plain；demo 仅本地构建（`assembleDemoRelease`），不进入 Release。
+
+### 102.7 追加（2026-12-01）：图书馆座位预约也做了演示
+
+「图书馆座位预约」原先全部走厂商系统（`lib-zw.lib.nchu.edu.cn`），演示版一进去就卡在登录。
+新增 `library/DemoLibrary.kt`（main 源集，纯内存），并在 `LibrarySeatApi` 的
+`hasSession / ensureLogin / rooms / form / search / book / myBookings / signCode / signCodeImage /
+pollCheckSign / perform` 十一个入口加 `BuildConfig.DEMO` 短路：
+
+- 两个演示空间（二楼 201、三楼 301），座位图按 6×5 网格生成，少量座位预置「已占 / 使用中」，已预约的座位会变灰；
+- 首次进入「我的预约」自带一条待签到、一条使用中，用来展示签到码/取消/暂离/签退按钮；
+- 下单、取消、签到、暂离、返回、签退直接改内存状态，座位图空闲数同步减少；
+- 签到码用 zxing 在本地画 PNG（与身份码同一套），出码后约 4 秒轮询返回「已签到」，把订单置为使用中。
+
+验证（模拟器）：进「工作 → 图书馆座位预约」，选 02 号座位 → 确认预约 → 提示「预约成功（演示）」，
+列表出现第 3 条；打开签到码页能显示二维码，几秒后变为「已签到成功」；空闲座位数从 23 变 22。
+self / plain 仍走真实接口（`DEMO=false` 分支被 R8 裁掉），三个变体均构建通过。
+
+## 101. 第一百零一轮（2026-12-01）：拆成 self / plain 双变体，保守版去掉全部融云内容（本地包，未 push）
+
+### 101.1 背景
+
+第 100 轮之后做了一次「逆向占比与法律风险」梳理，结论是：项目唯一直接依赖融云 SDK 的是私信
+（`im_lib` AAR + `RongIMClient`）；通讯录/好友/新的朋友走的是反编译得到的融云系接口；工作圈走学校
+`nginx-1.app.nchu.edu.cn/moments/api`，不属于融云 SDK。用户决定：
+
+> 将融云接口去掉，以后做 app 时做两个版本，一个是有私信功能的自用版，一个是去掉私信功能等接口的保守版
+
+补充确认：**保守版只保留工作圈，其他融云相关功能全部砍掉**；两个变体**包名保持一致**，只在 APK
+文件名上区分；公开发布只出保守版。
+
+### 101.2 构建方案
+
+- `app/build.gradle.kts`：`flavorDimension "edition"` + `productFlavors { self, plain }`，
+  两者**都不改 applicationId / app_name**；APK 文件名统一为
+  `lanhang-miuix-<versionName>-<flavor>.apk`（`androidComponents.onVariants` + `VariantOutputImpl`，
+  AGP 8.13.2 的公共接口还没有 `outputFileName`）。
+- 版本号提取成 `val appVersionName`，`defaultConfig.versionName` 与文件名共用；CI 的 sed 改为读这一行。
+- 融云 AAR 依赖改成 `"selfImplementation"(files("libs/im_lib-2.9.24-patched.aar"))`。
+- 融云 `io.rong.push.PushReceiver` 的导出覆盖声明从 main 清单移到 `app/src/self/AndroidManifest.xml`。
+
+### 101.3 代码分层
+
+- 迁移到 `app/src/self/java/com/lanhang/miuix/`：`im/` 下 10 个文件（FriendRequestsScreen、FriendStore、
+  ImCache、ImMedia、ImNotify、ImRepository、ImScreens、ImShot、NotifySettingsScreen、NotifySettingsStore）
+  与 `mine/ContactsScreen.kt`。
+- 新增同 FQN 的 `com.lanhang.miuix.im.ImSupport`，self/plain 各一份：
+  `ENABLED`（true/false）、`onAppCreate/onForeground/onBackground/onLogout/isGroup/handleIntent/
+  ensureNotifyPermission/notifySummary`，以及 `Conversations/Chat/FriendRequests/Contacts/NotifySettings/
+  FriendChip` 六个 Composable。plain 的非 UI 方法空实现、UI 渲染空 Box（入口已隐藏，属不可达代码）。
+- main 侧改造：`App.kt`、`ui/MainActivity.kt`（通知深链/前后台/通知权限/登出）、`mine/MineFragment.kt`
+  （宫格入口与 isGroup）、`mine/MineScreen.kt`（IM 四个页面分支改走 ImSupport，通讯录/私信/通知设置入口
+  按 `ENABLED` 隐藏）、`mine/UserProfilePage.kt` + `profile/ProfileHost.kt` + `moments/MomentsFragment.kt`
+  （「发消息」按 `ENABLED` 隐藏）。
+- `ContactsScreen.kt` 里的 `ContactsUiState` 抽到 main 的新文件 `mine/ContactsUiState.kt`，保证 MineFragment
+  的调用参数不变。
+- 「消息」（工作圈互动，`MomentsApi`）留在 main，两个版本都有。
+
+### 101.4 验证
+
+- `assembleSelfRelease` / `assemblePlainRelease` 均 BUILD SUCCESSFUL。
+- self APK **8,814,399 字节**；plain APK **4,403,180 字节**（少了融云 so 与 dex）。
+- dex 扫描：self 含 `io/rong` 1565 处、`RongIMClient` 353 处、3 个 `libRongIMLib.so`；
+  **plain 三者全部为 0**，且 APK 内无任何 rong 条目。
+- `app/src/main` 下已无 `import io.rong`、无 `ImRepository`/`ImNotify` 直接引用。
+- 模拟器安装 plain：「我的」页不出现通讯录/私信/通知设置；工作圈、消息、课表、工作正常，无崩溃。
+
+### 101.5 注意
+
+- 两个变体同包名同签名：**不能同机共存**，切换版本即覆盖安装，登录态保留。
+- 融云 AAR 仍留在仓库（Apache-2.0），但只有 self 打包；公开 Release 不含它。
+- CI（`.github/workflows/release.yml`）只构建并发布 plain，产物
+  `lanhang-miuix-<版本>-plain.apk`；自用版本地 `assembleSelfRelease`。
+- 后续新增功能默认进 main；**只有直接/间接依赖融云的代码才放进 `src/self`**，main 一律经 `ImSupport`。
+
+## 100. 第一百轮（2026-11-28）：校园网「连着 NCHU_Wireless 仍提示无法连接认证服务器」加固（本地包，未 push）
+
+### 100.1 用户原话
+
+> 校园网登录功能异常，哪怕连接了wireless，也提示我无法连接认证服务器
+
+用户侧确认的三条事实：① 校园网页灰字详情是「未连接校园网，请先连接 NCHU_Wireless」
+（即 `status()` 抛了 `IOException`，不是「返回数据异常」）；② 手机浏览器打开 `http://10.1.88.4`
+能正常出现深澜登录页；③ `SrunApi.kt` 自 2026-10-27 起未改动、`CampusNetScreen.kt` 11-14 只改过 UI
+—— 不是近期代码回归。
+
+### 100.2 根因判断（浏览器能开、App 打不开 = 请求出口不同）
+
+浏览器走系统**默认网络**，App 走 `Network.getSocketFactory()` **绑定网卡**。旧逻辑
+`campusNetwork()` 只从 `allNetworks` 里挑一张（以太网优先），有三个坑：
+
+1. WiFi 刚重连 / 同时存在多张 WiFi/以太网时，可能挑中一张已失效的网络对象，绑定后请求发不出去；
+2. 候选网络不校验能否到达门户，绑定失败也不换下一张，`IOException` 直接翻译成「未连接校园网」；
+3. 绑定 sock 在部分 ROM（开启 VPN / 应用联网控制）下反而连不上，而旧代码没有「不绑定、走默认路由」的兜底。
+
+### 100.3 改动
+
+- `SrunApi.kt`
+  - 新增 `candidateNetworks(cm)`：只保留有非 link-local IPv4 的 WiFi/以太网，按
+    「上次连通 > `10.x` 网段 > 无 INTERNET capability（未认证校园网特征）> 以太网」排序；
+    新增 `@Volatile lastGoodNetwork` 记住真正连通过门户的那张网卡。
+  - `portalClient()` → `portalRoutes()`：每张候选网卡一个绑定客户端，最后追加**未绑定的默认网络**兜底
+    （默认网络若本身就是某张候选则去重，避免多等一个超时）。
+  - `call()` 改为**逐路线重试**：某条路线 `IOException` 就换下一条，全部失败才抛错；
+    成功一次即记 `lastGoodNetwork`。注意 `ApiException` 也是 `IOException`，`unwrap()` 必须放在
+    try 外面，否则「返回数据异常」会被当成网络失败反复重试。
+  - `detectAcId` / `detectDomains` 同样按路线重试；`localIpv4()` 优先 `lastGoodNetwork`，
+    保证签名里的 `ip` 与请求出口是同一张网卡。
+  - 错误文案分流：有 WiFi/以太网候选却全部失败 → `campus_net_unreachable_on_wifi`
+    （「认证服务器无响应：请确认已连接 NCHU_Wireless；若已连接，请关闭 VPN / 代理，并检查系统是否
+    限制了本应用的无线局域网访问」）；连候选都没有才用原来的「未连接校园网」。
+- `CampusNetAuth.kt`：`authenticate()` / `logout()` 都改成**先 `status()` 再 `localIpv4()`**，
+  让 IP 取自探针真正成功的那张网卡。
+- `AndroidManifest.xml`：显式声明 `ACCESS_NETWORK_STATE`（原来只靠依赖传递）。
+- `strings.xml` / `values-en/strings.xml`：新增 `campus_net_unreachable_on_wifi`。
+
+### 100.4 验证
+
+- `assembleRelease` BUILD_SUCCESSFUL；APK **8,814,335 字节**，SHA256
+  `DF8D3FF7025462D2100A32EDE82F0C95EC50A8C1758D91A20883C7A524270026`，已复制项目根。
+- 模拟器（API 37，宿主当前在 NCHU_Wireless）安装后打开「工作 → 校园网登录」：状态页正常显示
+  「已认证 · IP 10.86.80.224 · 在线 372 小时」，无崩溃；`logcat -s SrunApi` 可见
+  `portalRoutes: 未找到 WiFi/以太网网卡，使用默认网络` → `call /cgi-bin/rad_user_info 成功 via 默认网络`
+  （模拟器网卡走默认网络，正好验证了兜底分支）。截图 `scratch/100/m_campus.png`。
+- 本轮改动文件快照：`scratch/100/`。
+
+### 100.5 追加（同日第二次反馈）：下线后状态不刷新
+
+用户原话：
+
+> 点击下线后没有及时更新登陆状态，导致再次进入时还是在线状态，做一下状态刷新
+
+两个原因叠加：
+
+1. 深澜删会话有几百毫秒延迟，**下线成功后立刻查 `status()` 可能仍回「在线」**，旧代码把这个结果
+   直接写回界面，于是显示「已认证」；
+2. 校园网页在 `WorkFragment` 的 `ComposeView` 里**常驻**（切 tab 只是 hide/show），
+   `LaunchedEffect(Unit)` 不会再跑 —— 「再次进入」根本不会重新查状态，旧的「已认证」就一直留着。
+
+修复（`CampusNetScreen.kt`）：
+
+- 下线成功先把本地 `status` 置为未认证（界面立刻跟手），再按 700/900/900ms 轮询确认，
+  确认为下线就提前结束；轮询用 `refresh(silent = true)`，单次失败保留上次状态，不把整页翻成错误页。
+- 新增 `Lifecycle` `ON_RESUME` 监听：切回这一页（tab 往返 / 从二级页返回）自动 `refresh(silent = true)`；
+  首次 `ON_RESUME` 跳过，避免开屏和 `LaunchedEffect` 打两次请求。
+- `refresh(silent)` 的语义：只有「首次加载」和用户点刷新/认证失败才显示错误页。
+
+验证：模拟器装包后进入校园网页，`logcat -s SrunApi` 出现 1 次 `rad_user_info`；切到「课表」再切回
+「工作」，出现第 2 次 `rad_user_info`，页面仍是正常的「已认证」。**没有实际点「下线」**——
+模拟器经宿主 NAT 出去，点下线会把宿主电脑当前的校园网会话踢掉。
+
+### 100.6 追加（2026-11-29）：未联网进入「校园网账号设置」白屏
+
+用户原话：
+
+> 校园网账号控制页进入后会白屏，修复问题
+> 在未联网状态下进入会白屏
+
+定位到 `OaWebViewActivity` 两处缺口（只影响 `preflightUrl` 为空的入口，校园网账号页正是这种）：
+
+1. **白板看门狗只装在「带预检」分支**。账号页只有 `appId`，未联网时现取 token 会等到
+   OkHttp `callTimeout`（25s），这段时间只有一个加载态；页面若再一直不回调 `onPageFinished`，
+   就永远没有出路。
+2. **`onReceivedError` 的失败标记会被 `onPageFinished` 覆盖**。WebView 加载失败后仍会回调一次
+   `onPageFinished`（内容是一张空白错误页），那里算 `pageTrouble = bits<=2 && height<=2`，
+   一旦错误页有高度就把「重新加载 / 用浏览器打开」的提示卡收掉 —— 用户看到的就是纯白屏。
+
+修复：
+
+- 抽 `armBlankWatchdog()`，三条落地路径统一装；判定条件改成 `!firstPaintDone && !pageTrouble`
+  （原来只看 `bodyBits<=0`，重新加载卡住时不会触发）。重新加载按钮会重置状态并重新装看门狗。
+- 新增 `loadFailed`：`onReceivedError`（主框架）置 true，`onPageStarted` 清掉，
+  `onPageFinished` 里 `if (loadFailed) pageTrouble = true`，保证提示卡不被空白错误页收走。
+- 现取 token 最多等 6s（`async` + `withTimeoutOrNull`，阻塞的 OkHttp 调用不会被取消，
+  但界面不再被它拖住），超时直接落地 URL 让 WebView 自己报错。
+- 提示文案 `oa_page_blank_hint` 改成「页面没有加载出来，请检查网络后重试」。
+
+验证：模拟器装包后在线打开账号页仍正常（`finished ... /home bits=308 title=首页`）。
+**未做断网实测**：本环境禁止开飞行模式 / 断网（会连带影响宿主正在使用的校园网会话），
+断网路径按上述代码逻辑推演，需用户真机确认。
+
+### 100.7 待真机确认
+
+无法在本机复现用户环境（手机浏览器可开门户、App 不可）。请用户在真机上再试一次：
+- 若恢复 → 绑定网卡选错 / 需要默认网络兜底，问题已修；
+- 若仍失败，新的提示会区分「认证服务器无响应」并指 VPN / 应用联网权限；此时看
+  `adb logcat -s SrunApi`，`portalRoutes` 会打印每张候选网卡的 `interfaceName / ip / internet / validated`，
+  `call ... 失败 via <网卡>: <异常类名>` 会给出具体异常（timeout / refused / unreachable），
+  一眼能分清是「没绑上」还是「被拦截」。
+
+## 99. 第九十九轮（2026-11-28）：按 NexioSchedule 的动效语言补齐微交互与列表动效（本地包，未 push）
+
+### 99.1 用户原话
+
+> 根据它的全部动效风格，完善app中的全部动效
+
+### 99.2 落地思路
+
+只沿用 Nexio 的三条硬指标：连续性、可打断、稳态零成本；补「缺失的那一层」，不动已经调好的页面转场
+（tab 全宽滑动、NavPush 300ms + 24% 视差、顶栏收放），避免把用户定过的参数改回去。
+
+### 99.3 新增
+
+- `ui/motion/Motion.kt`：曲线/时长/弹簧 token（QuartOut / CubicOut / SoftOut；ENTER 260 / EXIT 200 /
+  TEXT 320 / STAGGER 56；PressSpring 0.8/600、RevealSpring、SheetSpring）。
+- `ui/motion/MotionEffects.kt`：
+  - `Modifier.pressScale(source, scale)`：按压缩放，松手临界阻尼回弹；
+  - `Modifier.pressable(...)`：自带 interactionSource + 缩放 + 可选触感；
+  - `Modifier.revealOnEnter(index)`：透明度 + 上浮 + 0.97 缩放 + 8dp 模糊（API 31+，低版本退化为透明度）；
+  - `Modifier.shimmer(base, corner)`：骨架高光扫过，动画值在绘制期读取。
+
+### 99.4 应用
+
+- `ui/miuix/MiuixActions.kt`：CardActionChip 按压缩放 0.94。
+- `work/WorkPage.kt`：工作宫格 AppTile 按压 0.92（无水波纹）；分区卡片 `Modifier.animateItem()`，
+  搜索过滤/增删时整块让位滑动。
+- `moments/MomentsScreen.kt`：点赞/评论胶囊按压 0.9；点赞后图标 1.15 弹簧放大；动态卡片 `animateItem()`。
+- `im/ImScreens.kt`：会话行 `animateItem()`，新会话/排序变化时让位滑动。
+- `grades/GradesScreen.kt`：统计卡 / 列表卡入场 `revealOnEnter(0/1)`。
+- `ui/LoadingUi.kt`：图片骨架由纯色改为 shimmer 高光扫过。
+
+### 99.5 刻意未改
+
+- 顶栏标题换字、对话框上滑、tab 切换、NavPush 几何：此前按用户反馈定过参数，本轮不动。
+- 未引入 liquid glass / morph 大改造：当前是 Fragment 容器 + 四 tab，不是单 Activity 单进度模型，
+  强行套会破坏返回栈和已有转场。
+
+### 99.6 验证
+
+- `assembleRelease` BUILD_OK；APK **8,813,539 字节**，SHA256
+  `6E06E61EFF5D472F3FBCDC0757CA6C95D6DD72DE3636742A0E56C3178EB4FF5D`，已复制项目根。
+- 模拟器（API 37）安装启动无 `AndroidRuntime` 崩溃；工作页宫格 / 工作圈卡片布局正常
+  （截图 `scratch/m_work.png`、`scratch/m_moments.png`）。
+- versionCode 85 / versionName 1.2.0 未动，未 push。
+
+### 99.7 改动文件
+
+- 新增：`ui/motion/Motion.kt`、`ui/motion/MotionEffects.kt`
+- 修改：`ui/miuix/MiuixActions.kt`、`work/WorkPage.kt`、`moments/MomentsScreen.kt`、`im/ImScreens.kt`、
+  `grades/GradesScreen.kt`、`ui/LoadingUi.kt`
+
+## 98. 第九十八轮（2026-11-28）：上课提醒「静默失效」链路加固（本地包，未 push）
+
+### 98.1 用户原话
+
+> 看一下蓝航的课前通知提醒功能，最近好像失效了
+
+### 98.2 模拟器取证（先分清「计划为空」还是「系统丢通知」）
+
+- 装 85/1.2.0 新包后：设置→上课提醒为「已关闭」，`dumpsys alarm` 无本应用闹钟；
+  「下一次提醒」仍能算出 11/30 周一 08:00 第 1 节 → 计划层有数据、开关关着。
+- 打开开关：`ClassReminder: armed 11 slots, advance=45`；`dumpsys alarm` 出现
+  `CLASS_REMINDER_ALARM`（11/30 07:15 / 09:15 / 13:15 / 18:15 … 共 11 条）与
+  `CLASS_REMINDER_RESYNC`（11/29 00:05）。渠道 `class_reminder` importance=4、
+  `POST_NOTIFICATION`=allow；点「立即发送」成功发布 id=4899「上课提醒（测试）」。
+- 同时暴露系统侧事实：`SCHEDULE_EXACT_ALARM` 未授权，闹钟 `window=+1h0m0s0ms`（走
+  `setAndAllowWhileIdle` 兜底），设置页「精确闹钟权限 / 电池优化」均未授权 ——
+  这种情况下提醒可能晚到（最坏约 1 小时），用户会感知为「没提醒」。
+- 关键对照：模拟器 `files/schedule_w3..w19.json` 齐全，所以「下一次提醒」能算出下周课；
+  若用户没翻到下一周，计划就取不到课（见 98.3 D1）。
+
+### 98.3 代码层确认的静默失效点
+
+1. **D1 提醒窗口依赖按周缓存**：`ScheduleWidgetData.load(date)` 在 `week != baseWeek` 时只读
+   `schedule_w{N}.json`；该文件只在用户浏览该周 / 小组件翻天时写入。窗口是「今天起 7 天」，
+   不翻到下一周就排不出下周的闹钟。
+2. **D2 课表刷新后不重排**：`ClassReminder` 注释写明「课表刷新成功」必须 rearm，但
+   `ScheduleFragment.refresh()/ensureWeekData()` 都没有调用，新数据要等冷启动或次日 00:05。
+3. **D3 陈旧周缓存**：周文件在 `filesDir`，跨学期不清理；`load` 在「本周」优先读周文件，
+   可能命中上一学期同号周 → 课程过滤后为空（提醒、小组件一起空白）。
+4. **D4 周次两套口径**：`ClassReminderPlan.semesterWeekOf` 自己拿缓存 `currentWeek` 当「今天」平移，
+   与 `ScheduleWidgetData.resolveWeek` 的 anchor 口径不一致，几周不刷新后学期边界判断漂移。
+5. **D5 渠道关闭无声**：`canNotify` 只看应用级开关，渠道被单独关掉时 `notify()` 不报错但系统丢弃；
+   超级岛路径 `post()` 只要不抛异常就返回 true，不会回落普通通知。
+
+### 98.4 修复
+
+- `ScheduleRepository`：新增 `ensureWeekCached(week)`（缺失才 `refresh(week, updateWidget=false)`）、
+  `weekCacheLastModified(week)`；`refresh(null)` 检测 `termId` 变化时清空 `schedule_w*.json`。
+- `ScheduleFragment`：`refresh()` 成功后补拉「本周 + 下一周」（缺哪周拉哪周）并 `ClassReminder.rearm`；
+  `loadCacheOrRefresh()` 有缓存分支同样后台补齐再 rearm；`ensureWeekData()` 拿到数据后 rearm。
+- `ScheduleWidgetData`：新增 `semesterWeekOf(date)`（与 `load` 共用 `resolveWeek` 口径）；
+  `load` 在「本周」按 mtime 选主缓存/周缓存中较新的那份。
+- `ClassReminderPlan.semesterWeekOf` 改为委托 `ScheduleWidgetData.semesterWeekOf`。
+- `ClassReminderNotify`：新增 `channelDisabled()` 并入 `canNotify`；
+  `ClassReminderStore.summary` 增加「已开启 · 通知渠道已关闭」；`ClassReminderIsland.post()`
+  在岛渠道被关时返回 false 回落普通通知。新增 string `class_reminder_summary_channel_off`（中/英）。
+- 调度侧新增 `ClassReminder.canDeliver()`：普通渠道被关但超级岛渠道仍可用时**保留**闹钟，
+  避免「只想用岛」的用户被一刀切撤销；设置页摘要仍会提示渠道已关。
+
+### 98.5 验证（emulator-5554）
+
+- `assembleRelease` 成功；APK **8,797,155 字节**，SHA256
+  `916576A9D69AF9296FB0CC57960B3A33C79256FC11ED8E4F43D0F13E3E5E2B06`，
+  已复制项目根；versionCode 85 / 1.2.0 未动，未 push。
+- 开开关后 `armed 11 slots, advance=45`，闹钟覆盖 11/30–12/04；冷启动日志顺序为
+  `armed 11 → ScheduleRepo: refreshed week=null → armed 11`（验证 F2 刷新后重排）。
+- 设置页「下一次提醒」= 高等数学B1 11月30日 周一 08:00 第 1 节；「立即发送」通知 id 4899 正常。
+- 未执行：删除 `schedule_w14.json` 模拟「未浏览下一周」的端到端注入 —— 设备策略禁止改应用私有数据；
+  该路径由代码审阅覆盖（ensureWeekCached 缺失才拉、成功后 rearm）。
+- 截图/日志：`scratch/t1_reminder.png`、`t1_test.png`、`t1_ui*.xml`、`build98*.log`。
+
+### 98.6 给用户的结论（待其确认设备侧）
+
+- 代码层已加固 D1–D5；但仍需用户确认：① 设置→上课提醒开关是否「已开启」；
+  ② 精确闹钟/电池优化是否授权（未授权会晚到，最坏约 1 小时）；③ 是否单独关过通知渠道。
+
+### 98.7 改动文件
+
+- `schedule/ScheduleRepository.kt`、`schedule/ScheduleFragment.kt`、`schedule/ClassReminderPlan.kt`、
+  `schedule/ClassReminder.kt`、`schedule/ClassReminderIsland.kt`、`schedule/ClassReminderStore.kt`、
+  `widget/ScheduleWidgetData.kt`、`res/values/strings.xml`、`res/values-en/strings.xml`
+
+## 97. 第九十七轮（2026-11-28）：工作页图标全部换成 Lucide，49 个应用 49 枚互不相同（本地包，未 push）
+
+### 97.1 用户原话
+
+> 你根据工作页面中的工作应用名称，自己通过网上的svg图标库换一下工作功能的图标，注意图标不要相同
+
+### 97.2 做法：Lucide 点对点映射，取消「同义复用」例外
+
+- 旧实现是 `SchoolIcons` 手绘 + Miuix 备用池，`SCHOOL_GLYPH_IDS` 里的学校图标允许同义复用
+  （「南航要闻 / 新闻稿件报审」共用报纸），与本次「图标不要相同」直接冲突。
+- 图标源统一换成 **Lucide Static v0.468.0**（https://lucide.dev ，ISC 许可）：24×24、stroke 2、
+  round cap/join。49 枚全部落 `res/drawable/ic_work_*.xml`，每个文件头注释写明
+  `https://lucide.dev/icons/<name>` 来源与用途。
+- 转写脚本 `scratch/gen_work_icons.py`：从上游 SVG 抓图元（circle / rect / line / polyline /
+  polygon / path）转成 pathData，并把紧凑写法展开成「命令 + 空格参数」再校验参数个数 ——
+  Android 的 PathParser 是运行时解析，少一个参数不会编译报错，只会在手机上画不出来。
+- `WorkPage.kt` 删除 `GLYPH_POOL` / `GLYPH_ALTERNATIVES` / `GENERIC_DOC_IDS` /
+  `SCHOOL_GLYPH_IDS` 与全部 Miuix 图标 import；新增 `WORK_GLYPHS`（应用 id → drawable）
+  和新的 `assignGlyphIds`：首选被先来的应用占用时，从 `WORK_GLYPH_ORDER` 里补一个空位。
+  `AppGlyph` 改用 `painterResource` + `Icon(tint = …)`，深浅色主题跟原来一致。
+- 用 **id** 而不是名字做键：`WorkCatalog` 里「室外摊点活动申请」有两条同名不同 id 的条目，
+  现在分别拿 `flag`（保卫处）/ `tent`（另一入口），名字相同也不会撞图。
+- 名称关键词兜底仍保留（只服务清单里将来新增的应用），兜底再撞车还有空位补位逻辑兜底。
+
+### 97.3 49 个应用 → 图标
+
+- 常用功能：查用电 `zap`、缴电费 `circle-dollar-sign`、校园网登录 `wifi`、
+  图书馆座位预约 `armchair`、智慧教务（本科生）`school`、赣青二课 `trophy`
+- 教学办公：南航要闻 `newspaper`、掌上学工 `users`、宿舍门禁 `scan-face`、
+  门禁照片更新 `camera`、校公共机房上机预约 `monitor`、实验室安全 `flask-conical`、
+  教学质量管理平台 `clipboard-check`
+- 校园服务：校门进出报备 `door-open`、校园一卡通 `credit-card`、校园直播 `tv`、
+  学生邮箱 `mail`、文档库 `book-open`、大型仪器共享平台 `microscope`、后勤报修 `wrench`、
+  书记校长信箱 `mailbox`、体育场馆预约 `dumbbell`、航小导 `bot`
+- 网上办事：网上办事大厅 `building-2`、新闻稿件报审 `file-check`、室外摊点活动申请 `flag`、
+  教学楼门禁卡申请 `key`、室外摊点活动申请（另一入口）`tent`、出差申请审批 `plane`、
+  研究生休学审批 `user-x`、创新创业奖学金申报 `award`、法人证书使用申请 `scroll-text`、
+  安全一键通 `siren`、研究生复学审批 `user-check`、研究生临时困难补助 `hand-coins`、
+  本科生门禁卡申请 `id-card`、专项学术资源访问开通 `lock-open`、研究生请销假 `calendar-check`、
+  数据中心机房托管设备申请 `server`、高性能计算账户申请 `cpu`、研究生开通门禁卡申请 `badge-check`、
+  校园宣传品布置申请表 `megaphone`、校内施工许可证审批 `hard-hat`
+- 网络服务：高性能计算平台文档 `file-code`、校园网测速 `gauge`、网络故障报修 `router`、
+  显示我的IP地址 `globe`
+- 图书馆：掌上图书馆 `library`、研讨室预约 `presentation`
+
+### 97.4 验证（emulator-5554，装 85/1.2.0 新包）
+
+- `assembleRelease` 成功（1m56s）；APK **8,796,639 字节**，SHA256
+  `13CE8E2CE11977C4B44E6CD1A7EAB7C179311BF21B9245CA52CE5276FA0FBDCC`，
+  已复制到项目根 `lanhang-miuix-release.apk`；`versionCode 85 / versionName 1.2.0` 未动。
+- 模拟器实机核对：常用功能 6 枚 + 下方 43 枚（页尾「已显示 43 / 43 个应用」）全部正常渲染，
+  无空白格、无首字兜底、无重复图标；截图 `scratch/shot_work.png`、`shot_work2.png`、`shot_work3.png`。
+- 「室外摊点活动申请」两条同名条目分别是旗子（`flag`）与帐篷（`tent`），肉眼可区分。
+
+### 97.5 改动文件
+
+- `app/src/main/java/com/lanhang/miuix/work/WorkPage.kt`（图标映射与 AppGlyph）
+- `app/src/main/res/drawable/ic_work_*.xml`（新增 49 个，均带来源注释）
+- 生成/校验脚本留在 `scratch/`（`gen_work_icons.py`、`work_icons_block.kt`、`replace_block.py`、`check_map.py`），不参与构建
 
 ## 96. 第九十六轮（2026-11-21）：偶发「客户端身份鉴权失败」根因 —— 异步预检现取的 token 被丢弃（本地包，未 push）
 
@@ -52,9 +609,27 @@
 
 `assembleRelease` 成功（1m40s），APK **8,860,564 字节**，SHA256 `07296CD6…E004CA92`，
 已放项目根 `lanhang-miuix-release.apk` + `artifacts/apk/`；aapt2 确认仍 **versionCode 84 / versionName 1.1.32**，
-v2 签名通过。按用户规矩**未 push、未升版本号**，`push/repo` 未动。备份 `scratch/bak96/`。
+v2 签名通过。备份 `scratch/bak96/`。（本地包为 84/1.1.32；用户随后要求发版，见 96.6。）
 
-### 96.6 教训
+### 96.6 发版 1.2.0（2026-11-21，用户明确要求 push 发 release）
+
+- 用户 22:41 明确「push 到 GitHub，发 release」→ 按规矩升版本：本次含 92（三点/截图/好友三态）、
+  93（扫码权限）、94（搜索池 500）、95（相册选图）、96（鉴权修复），其中多项是**新增功能**，
+  按 `X.Y.Z` 规则 Y+1 → **versionCode 85 / versionName 1.2.0**（不是 Z+1）。
+- `VERSION.md` 顶部补 1.2.0 行（含 92–96 全部要点）；`build.gradle.kts` 升 85/1.2.0。
+- `clean assembleRelease` 成功（2m20s，81 任务执行），最终 APK **8,860,568 字节**，
+  SHA256 `D7C367E187A5CA8E1F502A801715B757ABD63DE15696290AE32D75B25B1ACAE8`，
+  aapt2 确认 85/1.2.0、v2 签名通过；新代码字符串（Token 来源 / 预检现取 / Lanhang.More）已入 dex，
+  新文案（点灰条选中 / 申请中）已入 arsc。export_src + zip_src 导出 5.77MB 源码包。
+- robocopy 同步 `push/repo`（19 files changed，+1113/-150，新增 `ic_album.xml`），
+  提交前照例删掉 robocopy 带过来的 `AndroidManifest.xml.bak74c` 历史副本。
+- commit `8bfbf7f`，tag `v1.2.0`，`origin/main` 与 tag 同指 8bfbf7f（git ls-remote 复核）。
+- GitHub Actions run **44915648513 conclusion=success**（约 8 分钟），Release
+  https://github.com/Nuclear-Potatoes/lanhang-lite-miuix/releases/tag/v1.2.0 已发布，
+  资产 `lanhang-miuix-1.2.0.apk` **8,860,568 字节**（与本地逐字节一致）+ `SHA256SUMS.txt`。
+  校验和文件下载两次 CDN 超时（资产服务器网络问题，非发布失败），未强行重试。
+
+### 96.7 教训
 
 - **「偶发」先找会过期的东西**：本例是 JWT token（2h）+ 只在握手时刷新。用户说「偶发」、
   「点某几个入口才犯」，几乎就是在指「这几条路径用了缓存凭证、别的路径现取」。
@@ -532,6 +1107,47 @@ APK 放项目根与 `artifacts/apk/`，同步 `push/repo` 后 commit + tag + pus
 
 按用户规矩（不 push 不改版本号），仍是 **83 / 1.1.31**；装机验证时临时提到 84，测完已改回。
 
+## 87. 第八十七轮（2026-11-15）：发出去的视频不显示 —— 回声去重 + sentStatus 映射（补记）
+
+> **补记（2026-11-28）**：本节原始记录在历史整理中丢失，依据 `im/ImRepository.kt`、`im/ImCache.kt`、
+> `im/ImScreens.kt` 里标注「第八十七轮」的注释与 `VERSION.md` 的 1.1.31 行重建。
+> 当时留下的原话只有代码注释里的「把显示问题一并修掉」，没有逐项截图，故不虚构验证记录。
+
+### 87.1 现象
+
+用户反馈「发出去的视频不显示」。进会话后屏幕最新的位置全是「发送失败」，
+真正发出去的视频/图片反而被顶到上面看不见 —— 看起来就像没发出去。
+
+### 87.2 五条根因（同一份内容被画成两个气泡 / 失败回声越堆越多）
+
+1. **本地回声的 key 对不上 SDK 的 uId。** 发送时回声用自造 `UUID` 当 key，成功回调里服务端那份
+   副本的 key 是 SDK 分配的 uId —— 两个 key 永远不相等，`mergeThread` 只能「两份都留」，
+   界面上就是「一条正常副本 + 一条发送失败幽灵」。
+   **修法**：`mark()` 增加 `sdkUid` / `sdkMessageId` 参数，成功与失败都把回声的 key 换成
+   `message?.uId`、顺带回填 `messageId`，两处回调各传一次（`ImRepository.mark`）。
+2. **`sentStatus` 被完全忽略。** IMLib 本地库里真实的失败消息一律被画成「已发送」，
+   而界面上的「发送失败」其实是另一份本地回声。
+   **修法**：`ImMessage.of()` 映射四态 —— `SENDING → STATE_SENDING`、
+   `FAILED / CANCELED → STATE_FAILED`、其余 `STATE_SENT`，服务端那份就是唯一真相。
+3. **合并顺序把回声挤到最末尾。** 旧写法 `mapped + pending` 直接追加、不排序，
+   每失败一次留下的回声都排在列表最后。
+   **修法**：`mergeThread()` 先按 key 去重，再按 `time` 排序，回声回到自己那条消息的时间位置。
+4. **发送中/失败的回声被落盘。** 它们不是会话的真实内容（真实失败的那条在 IMLib 自己的库里），
+   落盘之后每次进会话又被 `mergeThread` 当「待合并」塞回来，越堆越多。
+   **修法**：`ImCache.saveMessages()` 只写 `STATE_SENT` 的稳定消息；`loadAllMessages()` 读旧缓存时
+   同样过滤掉这两态，升级后旧幽灵一并清掉。
+5. **断网发送会清空草稿。** `sendText()` 在 IM 未连接时返回 false，但界面已经先清了输入框。
+   **修法**：`ImScreens` 发送按钮只在 `sendText(...) == true` 时才清草稿，否则只 Toast 提示。
+
+配套：`syncThread` 的「有没有变化」比较把 `state` 也算进去，否则「发送中 → 已发送 / 失败」
+会被当成没变化而不重绘。
+
+### 87.3 验证与版本
+
+- 模拟器融云 `app_key` 为空，**复现不了真实收发**，本轮只到编译通过 + 代码路径核对，没有截图留档。
+- 需要真机复验：视频/图片发出去后气泡位置与状态；断网时草稿是否保留；切走再回来失败态是否残留。
+- 与 83–89 轮一起随 **1.1.31 / versionCode 83** 发布（当时按用户规矩未单独 push）。
+
 ## 86. 第八十六轮（2026-11-15）：私信输入条右侧按钮改成纯图标
 
 ### 86.1 用户原话
@@ -840,6 +1456,74 @@ function onBridgeReady(wechatJson){
 2. **JS 桥不要按入口 host 注册。** 校内的入口基本都是网关，真正的业务站在 302 之后。
 3. 能证明"做不到"比"猜着修"更有价值：把 JSAPI 的限制写清楚，用户才知道为什么改成引导。
 
+
+## 81. 第八十一轮（2026-11-15）：设置类页面统一走 SettingRow（补记）
+
+> **补记（2026-11-28）**：本节原始记录在历史整理中丢失，依据 `ui/miuix/SettingRow.kt` 头部注释
+> （「第八十一轮统一设计风格」）、提交 `b55bba5` 的变更说明与各页面现状重建；不含当时的用户原话与截图。
+
+### 81.1 问题：同一屏里两套「设置行」
+
+设置页用的是「`body1` 标题 + `footnote1` 副标题 + 20dp `ChevronForward` + 上下 15dp」；
+账号与安全 / 权限控制 / 上课提醒各自写了一套 `body2.copy(fontSize = 17.sp, fontWeight = Medium)`
++ 14dp 行高 + 文本「›」。并排看能明显看出字号更粗、箭头更小、行更矮。
+
+### 81.2 修法：一个组件，全站唯一口径
+
+新增 `ui/miuix/SettingRow.kt`：
+
+- `SettingRow(title, summary, value, valueColor, onClick, trailing)`
+  - 标题 `MiuixTheme.textStyles.body1`、`onSurface`
+  - 副标题 `footnote1` + `onSurfaceVariantSummary`、距标题 2dp
+  - 右侧值 `body2` 次要色（需要强调传 `valueColor`）
+  - 可点行尾部统一 20dp `MiuixIcons.ChevronForward`（不是文本「›」）
+  - 内边距 `horizontal = 16.dp, vertical = 15.dp`，点击走 `pressableRow(corner = 16.dp)`
+- `SettingSwitchRow(title, summary, checked, enabled, onCheckedChange)`：同字号间距的开关行，
+  `enabled = false` 时整行与开关一起压暗（alpha 0.45）。
+
+迁移的文件：`mine/AccountSecurityScreen.kt`、`mine/PrivacyControlScreen.kt`、
+`im/NotifySettingsScreen.kt`、`schedule/ClassReminderScreen.kt`、`mine/MineScreen.kt`
+（行内边距 13 → 15dp）、`ui/miuix/MiuixActions.kt`（`ActionRow` 同口径）。
+
+**铁律**：以后设置 / 列表类页面只用这一个组件，别再各写一份（HANDOFF 第四节同款口径）。
+
+### 81.3 手电筒图标的最终形态
+
+提交说明里同时记了「手电筒换 IconPark 官方 flashlight 矢量图」。`res/drawable/ic_torch.xml`
+现在的注释与内容确实是 **ByteDance IconPark `flashlight`**（48 网格、描边式、Apache-2.0），
+与第 79 节记的 Material `flashlight_on` 不同 —— 以文件现状为准：79 轮先换 Material，
+80/81 这轮又换成了 IconPark。`ScanQrActivity.applyTorchLook()` 的 `setColorFilter` 染色逻辑不变。
+
+### 81.4 版本
+
+`1.1.28 / versionCode 80` → **`1.1.29 / versionCode 81`**，与第 80 轮（小组件）一起发布。
+
+## 80. 第八十轮（2026-11-15）：4×2 小组件预览「明天」不再显示倒计时（补记）
+
+> **补记（2026-11-28）**：本节原始记录在历史整理中丢失，依据 `widget/ScheduleWidgetRenderer.kt`
+> 里标注「第八十轮（用户 2026-11-15）」的注释与提交 `b55bba5` 重建。
+
+### 80.1 问题
+
+4×2 小组件在今天课程全部上完后会自动翻到「明天」预览（第二十六轮的行为）。
+但「进行中」判断只看钟点、不看日期：周末上午 10:50 预览「明天 / 周一」时，
+明天 10:00–11:40 的课与当前钟点重叠，就被误画成「50 分钟结束」，整行还带上进行中高亮。
+
+### 80.2 修法
+
+`WideRenderer` 新增 `private val isToday = target == now.toLocalDate()`：
+
+- `filterByClock` 由 `target == now.toLocalDate()` 改为 `isToday`；
+- `minutesLeft()` 第一句 `if (!isToday) return null` —— 倒计时与进行中高亮只对「今天」有意义；
+- 与 2×2 `TodayRenderer` 早有的同一条规则（`offsetDays == 0L`）对齐；
+- `ScheduleWidgetData.WideTarget.tomorrow` 的注释同步补上「也不显示倒计时」。
+
+`tomorrow` 参数因此只影响表头前缀（今天 / %s → 明天 / %s），是否按钟点淘汰、是否显示倒计时
+一律由 `targetDate` 与 `now` 的日期比较决定。
+
+### 80.3 版本
+
+与第 81 轮一起随 **1.1.29 / versionCode 81** 发布（见 §81.4）。
 
 ## 79. 第七十九轮（2026-11-15）：账号鉴权修复 + 手电筒图标化
 
@@ -1637,7 +2321,7 @@ SharedPreferences（键 = 域名，附时间戳）；`restore(context, host)` �
    只要「按钮好使、手势不行」，先查清单里这个开关，别急着改业务逻辑。
 3. **`CookieManager` 不等于「记住登录」。** 它只持久化带 Expires 的 Cookie；会话 Cookie 必须自己
    抄进 SharedPreferences 再写回，否则「关掉再进就要重新登录」会被误判成服务端问题。
-### 71. 第七十一轮（2026-11-14）：接入「赣青二课」
+## 71. 第七十一轮（2026-11-14）：接入「赣青二课」
 
 ### 71.1 用户原话
 
@@ -1712,7 +2396,11 @@ APK **8,676,448 字节 / SHA256 `3DD145212FFA561CC84BC1540E4B9B66B07A2CEA16A7135
 **② 「找不到符号」时要先怀疑源码不完整，再去猜架构。** 本轮花了很久在找 `WorkRoute` / `WorkCatalog` 的定义，把 `object WorkRoute` 当唯一形态去搜，实际它是 `enum class WorkRoute(val depth: Int)`；更要紧的是这两个文件当时已经丢了。查证手段：`cmd /c dir /s /b *WorkCatalog*` 一招确认「只在 `build\tmp\kotlin-classes` 里有 .class、源码里没有」。
 
 **③ 校外站点不能走学校 OA 网关的预检链路。** `OaWebViewActivity.open()` 的 `preflightUrl` 不是可选装饰：传了就要先过 `WorkRepository.prepareFor`（网关鉴权 + 换落地地址），校外站过不去，还会触发 12 秒白板看门狗。接任何非 `nchu.edu.cn` 的功能，`preflightUrl` 一律传 `null`。
-## 69.11 发版 1.1.22（用户 2026-11-14 指定版本号）
+## 70. 第七十轮（2026-11-14）：发版 1.1.22（versionCode 74）
+
+> **整理说明（2026-11-28）**：本节原先的标题是 `## 69.11 发版 1.1.22（用户 2026-11-14 指定版本号）`，
+> 编号挂在第 69 轮下面、却排在第 71 轮之后；按时间线与 §71.7「幸好第七十轮刚 robocopy 同步过」，
+> 该次发版即第七十轮，故改回 `## 70.`。正文未改。
 
 用户原话：「push发版，版本号应为1.1.22」。
 
@@ -3115,6 +3803,47 @@ val weekMonday = monday.plusWeeks((currentWeek - actualCurrentWeek).toLong())
 不是 bug：旧内容整张位图在滑出、新内容在下层，两者交界处看起来像表头错序。）
 
 ---
+
+## 55. 第五十五轮（2026-10-31）：二级页返回后课表被拉伸（补记）
+
+> **补记（2026-11-28）**：本节原始记录在历史整理中丢失（`AGENTS.md` 第 63 轮正文只留了一句
+> 「第 55 轮修过『二级页返回后课表被拉伸』」）。以下依据这句引用、`schedule/ScheduleFragment.kt`
+> 的现状代码与第 53 / 58 / 63 / 65 轮的同族记录重建；当时的具体改法与验证截图已不可考，
+> 故不虚构用户原话。
+
+### 55.1 问题
+
+从课表页进入一个二级页（成绩、设置一类）再返回后，课表被拉伸到屏幕下侧、最后几节显示不全，
+要再操作一次才恢复。
+
+### 55.2 根因（与 §53.4 同源）
+
+课表顶栏随滚动收起/展开，二级页打开期间底栏隐藏，`fragmentContainer` 的高度在三处不同状态间跳变：
+
+- 顶栏展开 + 底栏显示（最小）
+- 顶栏收起（较大）
+- 二级页打开、底栏隐藏（最大）
+
+`renderGrid()` 按「当时采样到的可用高度」算 `rowH`。从二级页回来时，容器已经变矮，
+但网格仍按二级页期间那个偏大的高度排布 → 一整张网格比可视区高，底部被 `ScrollView` 静默裁掉。
+
+### 55.3 修法（这条链路后来被反复加固，现状见对应小节）
+
+本轮把第 53.4 节引入的 `lastLayoutHeight` 高度自检接到「从二级页返回」这条入口上：
+回到课表时比较当前可用高度与上次绘制高度，不一致就 `renderGrid()` 重算并回写高度。
+
+后续几轮继续在同一条链路上加保险，读代码时不要以为只有一处：
+
+- 第 58 轮：自检从 `contentFilled() != 0` 分支里提到无条件执行，回写放进 `renderGrid()` 末尾；
+- 第 63 轮：改为监听 `gridScroll` 的 `addOnLayoutChangeListener`（160ms 防抖）；
+- 第 65 轮：加 `tabSettleUntil` 过渡窗口，避开顶栏动画期间的中间值；
+- 第 68 轮：`renderGrid()` 只读 `stableAvailH`，过渡中间值不再参与排布。
+
+### 55.4 教训
+
+这类「回来看就被拉伸/截断」的症结从来不是高度算错，而是**采样时机**：
+任何只在 `post {}` 里采一次高度的自检，都会输给「顶栏动画 + 异步布局结算」这两个变量。
+这条结论在第 63.2 与第 65 轮又各验证了一次。
 
 ## 54. 第五十四轮（2026-10-31）：编辑页返回动画对齐 / 时间滚轮 5 分钟格 + 无限循环 + 选中强调
 

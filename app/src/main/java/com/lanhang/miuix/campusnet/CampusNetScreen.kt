@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,6 +32,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.lanhang.miuix.ui.miuix.CardActionChip
 import com.lanhang.miuix.R
 import com.lanhang.miuix.core.userDetail
@@ -38,6 +42,7 @@ import com.lanhang.miuix.session.Session
 import com.lanhang.miuix.ui.miuix.showMiuixConfirm
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Card
@@ -74,7 +79,11 @@ fun CampusNetScreen(modifier: Modifier = Modifier) {
     var busy by remember { mutableStateOf(false) }
     var info by remember { mutableStateOf("") }
 
-    suspend fun refresh() {
+    /**
+     * @param silent 自动刷新（切回页面 / 下线后确认）传 true：失败时保留上一次的状态，
+     *   不要把整页翻成「无法连接认证服务器」—— 那一次失败多半只是门户抖动。
+     */
+    suspend fun refresh(silent: Boolean = false) {
         refreshing = true
         try {
             status = withContext(Dispatchers.IO) { SrunApi.status(context.applicationContext) }
@@ -82,8 +91,10 @@ fun CampusNetScreen(modifier: Modifier = Modifier) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            status = null
-            statusError = e.userDetail(context)
+            if (!silent || status == null) {
+                status = null
+                statusError = e.userDetail(context)
+            }
         } finally {
             refreshing = false
         }
@@ -95,6 +106,26 @@ fun CampusNetScreen(modifier: Modifier = Modifier) {
             withContext(Dispatchers.IO) { CampusNetStore.password() }
         }.getOrNull().orEmpty()
         refresh()
+    }
+
+    // 再次进入这一页（切回工作 tab / 从别的二级页返回）时重新拉一次状态。
+    // 页面在 WorkFragment 的 ComposeView 里常驻：切 tab 只是 hide/show，`LaunchedEffect(Unit)`
+    // 不会再跑 —— 之前「下线后切走再切回来还显示已认证」就是这么来的。
+    // 首次 ON_RESUME 由上面的 LaunchedEffect 负责，这里跳过，免得开屏打两次请求。
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        var firstResume = true
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                if (firstResume) {
+                    firstResume = false
+                } else if (!busy && !refreshing) {
+                    scope.launch { refresh(silent = true) }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val online = status?.online == true
@@ -159,7 +190,16 @@ fun CampusNetScreen(modifier: Modifier = Modifier) {
                             )
                         }
                         info = context.getString(R.string.campus_net_logout_ok)
-                        refresh()
+                        // 门户删会话有几百毫秒延迟，刚下线立刻查 status 可能仍回「在线」，
+                        // 之前的表现就是「点了下线，界面还是已认证」。
+                        // 先把本地状态切成未认证让界面立刻跟手，再轮询确认（最多 3 次）。
+                        status = SrunApi.NetStatus(online = false)
+                        statusError = ""
+                        repeat(3) { attempt ->
+                            delay(if (attempt == 0) 700L else 900L)
+                            refresh(silent = true)
+                            if (status?.online != true) return@launch
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Throwable) {

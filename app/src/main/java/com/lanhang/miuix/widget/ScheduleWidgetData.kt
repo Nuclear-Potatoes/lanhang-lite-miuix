@@ -92,10 +92,16 @@ object ScheduleWidgetData {
         val todayMonday = LocalDate.now().with(DayOfWeek.MONDAY)
         val week = resolveTargetWeek(baseWeek, startWeek, endWeek, todayMonday, targetDate)
         val monday = todayMonday.plusWeeks((week - baseWeek).toLong())
+        val weekly = ScheduleRepository.loadCachedWeek(week)?.data
         val source = if (week == baseWeek) {
-            ScheduleRepository.loadCachedWeek(week)?.data ?: data
+            // 本周有两份来源：refresh(null) 写的主缓存，和按周文件。
+            // 取较新的那份 —— 周文件可能是上一学期遗留的（filesDir 不会自动过期），
+            // 无条件优先它会让提醒/小组件读到旧学期同号周的课，过滤后一片空白。
+            val weeklyFresh = ScheduleRepository.weekCacheLastModified(week) >
+                ScheduleRepository.cacheLastModified()
+            if (weeklyFresh) weekly ?: data else data ?: weekly
         } else {
-            ScheduleRepository.loadCachedWeek(week)?.data
+            weekly
         }
         val days = (0..6).map { index ->
             DayInfo(
@@ -111,6 +117,30 @@ object ScheduleWidgetData {
             days = days,
             range = "${dateFormatter.format(monday)} - ${dateFormatter.format(sunday)}"
         )
+    }
+
+    /**
+     * 某一天落在第几教学周；`null` = 不在学期内（假期 / 还没开学 / 已结课）。
+     *
+     * 与 [load] 共用同一套周次解析（[resolveWeek] 的 anchor / 缓存时间口径）。
+     * 上课提醒曾经自己拿缓存里的 `currentWeek` 当「今天」再平移 —— 几周不刷新就会
+     * 与课表页/小组件算出的周次对不上，学期边界判断随之漂移（假期照排、期末提前停）。
+     */
+    fun semesterWeekOf(date: LocalDate): Int? {
+        if (!Session.isLoggedIn) return null
+        val data = ScheduleRepository.loadCached()?.data ?: return null
+        val startWeek = data.weekInfo?.startWeek?.trim()?.toIntOrNull() ?: 1
+        val endWeek = data.weekInfo?.endWeek?.trim()?.toIntOrNull() ?: 20
+        val cachedWeek = data.weekInfo?.currentWeek?.trim()?.toIntOrNull() ?: 1
+        val baseWeek = resolveWeek(cachedWeek, startWeek, endWeek)
+        val first = minOf(startWeek, endWeek)
+        val last = maxOf(startWeek, endWeek)
+        val todayMonday = LocalDate.now().with(DayOfWeek.MONDAY)
+        val semesterStart = todayMonday.plusWeeks((first - baseWeek).toLong())
+        val semesterEnd = semesterStart.plusWeeks((last - first).toLong()).plusDays(6)
+        if (date.isBefore(semesterStart) || date.isAfter(semesterEnd)) return null
+        val week = baseWeek + ChronoUnit.WEEKS.between(todayMonday, date.with(DayOfWeek.MONDAY)).toInt()
+        return week.coerceIn(first, last)
     }
 
     /**

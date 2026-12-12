@@ -177,6 +177,10 @@ object ClassReminderStore {
     /** 设置页那一行的副标题：`已开启 · 15 分钟前` / `已开启 · 缺少通知权限` / `已关闭` */
     fun summary(context: Context): String {
         if (!enabled) return context.getString(R.string.class_reminder_summary_off)
+        // 渠道被关优先报：它和「缺少通知权限」是两种不同的处置方式，混在一起用户修不好
+        if (ClassReminderNotify.channelDisabled(context)) {
+            return context.getString(R.string.class_reminder_summary_channel_off)
+        }
         if (!ClassReminderNotify.canNotify(context)) {
             return context.getString(R.string.class_reminder_summary_blocked)
         }

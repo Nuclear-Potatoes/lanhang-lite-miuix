@@ -1,5 +1,6 @@
 package com.lanhang.miuix.moments
 
+import com.lanhang.miuix.BuildConfig
 import com.lanhang.miuix.R
 import com.lanhang.miuix.net.RceApi
 import com.lanhang.miuix.net.StaffBrief
@@ -170,6 +171,8 @@ object UserInfoCache {
     fun studentNoOf(id: String?): String? = get(id)?.studentNo
 
     suspend fun resolve(ids: Collection<String>) {
+        // 演示版：用户资料已由 DemoData.seed() 写进缓存，不请求 /staffs/batch
+        if (BuildConfig.DEMO) return
         preload()
         // 只请求「还没从批量接口拿过」的人；之前从 /staffs/{id} 塞进来的半条资料照样要补全
         val missing = ids.filter { it.isNotEmpty() && !fetched.contains(it) }.distinct()

@@ -3,6 +3,7 @@ package com.lanhang.miuix.schedule
 import android.content.Context
 import android.util.Log
 import com.google.gson.Gson
+import com.lanhang.miuix.BuildConfig
 import com.lanhang.miuix.R
 import com.lanhang.miuix.net.ApiClient
 import com.lanhang.miuix.net.ApiException
@@ -29,6 +30,8 @@ object ScheduleRepository {
 
     /** 读本地缓存；null 表示无缓存或解析失败 */
     fun loadCached(): ScheduleResponse? {
+        // 演示版：直接返回内存里的测试课表，不读缓存也不联网
+        if (BuildConfig.DEMO) return com.lanhang.miuix.demo.DemoData.schedule
         if (!cacheFile.exists()) return null
         return try {
             val json = cacheFile.readText()
@@ -41,6 +44,8 @@ object ScheduleRepository {
 
     /** 读某周缓存；null 表示无缓存或解析失败 */
     fun loadCachedWeek(week: Int): ScheduleResponse? {
+        // 演示版：所有周都返回同一份测试课表
+        if (BuildConfig.DEMO) return com.lanhang.miuix.demo.DemoData.schedule
         val f = File(appDir, "schedule_w$week.json")
         if (!f.exists()) return null
         return try {
@@ -62,6 +67,8 @@ object ScheduleRepository {
      * 只读缓存、不发网络请求；缓存里没有的周次直接跳过。
      */
     fun allCachedCourseNames(): List<String> {
+        // 演示版：直接用测试课表的课程名（保证配色表与课表一致）
+        if (BuildConfig.DEMO) return com.lanhang.miuix.demo.DemoData.courseNames()
         if (!::appDir.isInitialized) return emptyList()
         val names = sortedSetOf<String>()
         val meta = loadCached()?.data
@@ -93,11 +100,35 @@ object ScheduleRepository {
         return if (cacheFile.exists()) cacheFile.lastModified() else 0L
     }
 
+    /** 某周缓存文件的写入时间；0 = 文件不存在（提醒选择「主缓存/周缓存谁更新」时用） */
+    fun weekCacheLastModified(week: Int): Long {
+        if (!::appDir.isInitialized) return 0L
+        val f = File(appDir, "schedule_w$week.json")
+        return if (f.exists()) f.lastModified() else 0L
+    }
+
+    /**
+     * 该周缓存缺失时补拉一次（已存在则什么都不做）。
+     *
+     * 上课提醒的窗口是「今天起 7 天」，跨周那一段只能读 `schedule_w{N}.json`；
+     * 不补拉的话，用户没在课表页翻到下一周，下周的课就一个闹钟都排不出来。
+     * 不刷新小组件（updateWidget = false），避免 updateAll → load → 补拉的递归。
+     */
+    suspend fun ensureWeekCached(week: Int) {
+        // 演示版不联网：周数据永远“已存在”
+        if (BuildConfig.DEMO) return
+        if (week < 1 || !::appDir.isInitialized) return
+        if (loadCachedWeek(week) != null) return
+        runCatching { refresh(week, updateWidget = false) }
+    }
+
     /**
      * 网络拉取。week=null 表示不带周次参数（拿当前周次元信息），
      * 带周次则对齐官方 App 的 GetSchedule&week=N 请求。
      */
     suspend fun refresh(week: Int? = null, updateWidget: Boolean = true): ScheduleResponse {
+        // 演示版：不握手、不请求 miniapp，直接返回内存测试课表
+        if (BuildConfig.DEMO) return com.lanhang.miuix.demo.DemoData.schedule
         // 确保 miniapp 会话有效
         if (!hasMiniappSession()) {
             val ok = MiniappApi.handshake(Session.deviceId(AppContext.instance))
@@ -114,6 +145,16 @@ object ScheduleRepository {
             )
         }
         if (week == null) {
+            // 换学期（xnxqId 变了）时旧学期的按周缓存必须作废：
+            // 它们躺在 filesDir 里不会被覆盖，而 load() 在「本周」优先读周文件，
+            // 命中上一学期同号周的数据后课程会被周次过滤成空 —— 提醒与桌面小组件一起静默失效。
+            val oldTerm = loadCached()?.data?.termId
+            val newTerm = resp.data.termId
+            if (!oldTerm.isNullOrBlank() && !newTerm.isNullOrBlank() && oldTerm != newTerm) {
+                appDir.listFiles { f -> f.name.startsWith("schedule_w") && f.name.endsWith(".json") }
+                    ?.forEach { it.delete() }
+                Log.d(TAG, "term changed $oldTerm -> $newTerm, weekly caches cleared")
+            }
             cacheFile.writeText(raw)
             val currentWeek = resp.data.weekInfo?.currentWeek?.trim()?.toIntOrNull() ?: 0
             if (currentWeek > 0) {

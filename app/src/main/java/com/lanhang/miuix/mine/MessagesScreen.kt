@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.google.gson.JsonParser
+import com.lanhang.miuix.BuildConfig
 import com.lanhang.miuix.R
 import com.lanhang.miuix.moments.FeedContent
 import com.lanhang.miuix.moments.UserInfoCache
@@ -99,6 +100,15 @@ fun MessagesScreen(
         messages = null
         error = null
         more = true
+        // 演示版不联网：互动消息页直接显示空列表
+        if (BuildConfig.DEMO) {
+            messages = emptyList()
+            excerpt = emptyMap()
+            unread = emptySet()
+            cursor = null
+            more = false
+            return@LaunchedEffect
+        }
         val result = runCatching {
             withContext(Dispatchers.IO) {
                 val raw = MomentsApi.getHistoryMessages(null, PAGE_SIZE)
@@ -131,6 +141,7 @@ fun MessagesScreen(
     /** 触底加载下一页（from_message_id 游标） */
     suspend fun loadMore() {
         if (loadingMore || !more) return
+        if (BuildConfig.DEMO) return
         val last = cursor ?: return
         loadingMore = true
         val result = runCatching {

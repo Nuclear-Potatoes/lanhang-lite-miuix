@@ -291,7 +291,7 @@
     <string name="error_content_empty">Add text or at least one photo</string>
     <string name="web_title_fallback">App</string>
     <!-- 2026-10-27 round 18: escape hatch for blank / failed OA pages -->
-    <string name="oa_page_blank_hint">The page looks blank</string>
+    <string name="oa_page_blank_hint">The page did not load. Check your network and try again.</string>
     <string name="oa_page_reload">Reload</string>
     <string name="oa_page_open_browser">Open in browser</string>
     <string name="menu_debug_schedule">Debug schedule API</string>
@@ -492,6 +492,7 @@
     <string name="campus_net_status_unknown">Cannot reach the sign-in server</string>
     <string name="campus_net_title">Campus network</string>
     <string name="campus_net_unreachable">Not on the campus network, please connect to NCHU_Wireless first</string>
+    <string name="campus_net_unreachable_on_wifi">The sign-in server is not responding. Make sure you are on NCHU_Wireless; if you are, turn off VPN/proxy and check whether the system restricts this app\'s WLAN access, then retry.</string>
     <string name="error_library_empty">The library service returned an empty response</string>
     <string name="error_library_login">Could not sign in to the library system, please sign in to the app again</string>
     <string name="error_library_payload">Could not parse the library response</string>
@@ -655,6 +656,7 @@
     <string name="class_reminder_next_value">%1$s · period %2$d</string>
     <string name="class_reminder_summary_off">Off</string>
     <string name="class_reminder_summary_blocked">On · notification permission missing</string>
+    <string name="class_reminder_summary_channel_off">On · notification channel is off</string>
     <string name="class_reminder_summary_on">On · %1$s</string>
     <string name="class_reminder_no_permission">Notification permission is missing, so reminders will not appear. Allow notifications for this app in system settings.</string>
     <string name="class_reminder_no_exact">The "Alarms &amp; reminders" permission is missing; reminders may arrive a few minutes late.</string>
@@ -730,4 +732,141 @@
     <string name="friend_invite_greeting">Hi, I am %1$s. Would you like to be friends?</string>
     <string name="friend_invite_sent">Friend request sent</string>
     <string name="friend_invite_failed">Failed: %1$s</string>
+
+    <!-- 第一百零三轮补齐：这些条目此前只有中文，切到英文界面会整片显示中文 -->
+    <string name="common_home">Home</string>
+    <string name="common_edit">Edit</string>
+    <string name="common_retry_later">Please try again later</string>
+
+    <string name="settings_check_update">Check for updates</string>
+    <string name="settings_check_update_checking">Checking…</string>
+    <string name="settings_check_update_no_version">Can\'t read the current version, update check is unavailable.</string>
+    <string name="settings_check_update_available">Version %1$s available</string>
+    <string name="settings_check_update_available_title">New version found</string>
+    <string name="settings_check_update_message">Current %1$s → latest %2$s</string>
+    <string name="settings_check_update_download">Download</string>
+    <string name="settings_check_update_later">Later</string>
+    <string name="settings_check_update_latest">Up to date</string>
+    <string name="settings_check_update_latest_message">You\'re on the latest version (%1$s).</string>
+    <string name="settings_check_update_failed">Check failed</string>
+    <string name="settings_check_update_failed_message">Check failed: %1$s</string>
+
+    <string name="moments_show_original">View original</string>
+    <string name="moments_publish_images">Photos</string>
+    <string name="moments_publish_add_image">Add photo</string>
+    <string name="moments_publish_remove_image">Remove photo</string>
+
+    <string name="oa_open_app_failed">No app can open this link</string>
+    <string name="oa_ykt_pay_qr_title">Scan with WeChat to top up</string>
+    <string name="oa_ykt_pay_qr_message">Campus card top-ups use WeChat in-app payment. WeChat does not allow other apps to start this payment, so tapping Confirm here will do nothing.</string>
+    <string name="oa_ykt_pay_qr_hint">Open WeChat → Scan and scan the code above to continue. You can also copy the link and open it in any WeChat chat.</string>
+    <string name="oa_ykt_pay_qr_failed">Couldn\'t create the QR code. Tap \"Copy link\" and open the top-up page in WeChat.</string>
+    <string name="oa_ykt_pay_copy">Copy link</string>
+    <string name="oa_ykt_pay_dismiss">Got it</string>
+    <string name="oa_ykt_pay_copied">Link copied. Paste it into WeChat to top up.</string>
+
+    <string name="mine_im">Messages</string>
+    <string name="mine_im_summary">Chat one-on-one or in groups with teachers and classmates</string>
+
+    <string name="account_security_title">Account &amp; security</string>
+    <string name="account_security_section">Account</string>
+    <string name="account_change_password">Change password</string>
+    <string name="account_change_password_summary">Changed through the university SSO</string>
+    <string name="account_change_mobile">Change phone number</string>
+    <string name="account_change_mobile_summary">Changed through the university SSO</string>
+    <string name="account_privacy_section">Privacy</string>
+
+    <string name="privacy_control_title">Visibility</string>
+    <string name="privacy_control_summary">Who can see your phone number, email and other details</string>
+    <string name="privacy_section_profile">Profile visibility</string>
+    <string name="privacy_head">Avatar</string>
+    <string name="privacy_friend">Add me as friend</string>
+    <string name="privacy_group">My groups</string>
+    <string name="privacy_pin">Pinned chats</string>
+    <string name="privacy_message">Voice and video</string>
+    <string name="privacy_section_contact">Contact info</string>
+    <string name="privacy_tel">Phone number</string>
+    <string name="privacy_mail">Email</string>
+    <string name="privacy_section_hide">Hide</string>
+    <string name="privacy_hide_tel">Hide phone number</string>
+    <string name="privacy_hide_office">Hide office</string>
+    <string name="privacy_visible_all">Everyone</string>
+    <string name="privacy_visible_teacher">Teachers only</string>
+    <string name="privacy_visible_none">Nobody</string>
+    <string name="privacy_loading">Loading…</string>
+    <string name="privacy_retry">Retry</string>
+    <string name="privacy_save">Save</string>
+    <string name="privacy_saving">Saving…</string>
+    <string name="privacy_saved">Saved</string>
+    <string name="privacy_save_failed">Save failed: %1$s</string>
+    <string name="privacy_load_failed">Load failed: %1$s</string>
+    <string name="privacy_load_failed_short">Load failed</string>
+    <string name="privacy_no_login">Session expired, please sign in again</string>
+
+    <string name="notify_settings_title">Notifications</string>
+    <string name="notify_settings_section_message">New message notifications</string>
+    <string name="notify_settings_master">Receive new message notifications</string>
+    <string name="notify_settings_master_summary">No message notifications will pop up when off</string>
+    <string name="notify_settings_detail">Show message details</string>
+    <string name="notify_settings_detail_summary">When off, only \"You have a new message\" is shown</string>
+    <string name="notify_settings_detail_hidden_title">New message</string>
+    <string name="notify_settings_detail_hidden_body">You have a new message</string>
+    <string name="notify_settings_section_quiet">Do not disturb</string>
+    <string name="notify_settings_quiet">Quiet hours</string>
+    <string name="notify_settings_quiet_summary">No notifications during this period</string>
+    <string name="notify_settings_quiet_start">Start</string>
+    <string name="notify_settings_quiet_end">End</string>
+    <string name="notify_settings_summary_off">Off</string>
+    <string name="notify_settings_summary_on">On</string>
+    <string name="notify_settings_summary_quiet">Quiet %1$s–%2$s</string>
+    <string name="notify_settings_summary_no_permission">Notification permission missing</string>
+    <string name="notify_settings_footer">These are local notifications: while the app process is running, a new message pops up a system notification; once the process is killed, they stop. Nothing pops up when the switch is off or during quiet hours, and unread messages stay in the message list.</string>
+
+    <string name="friend_requests_title">New friends</string>
+    <string name="friend_requests_empty">No new friend requests</string>
+    <string name="friend_requests_empty_hint">Requests will appear here once someone adds you</string>
+    <string name="friend_requests_accept">Accept</string>
+    <string name="friend_requests_delete_title">Delete request</string>
+    <string name="friend_requests_delete_message">Delete the friend request from %1$s?</string>
+    <string name="friend_requests_delete_message_generic">Delete this friend request?</string>
+    <string name="friend_requests_failed">Action failed</string>
+    <string name="friend_requests_load_failed">Load failed: %1$s</string>
+
+    <string name="im_new_friends">New friends</string>
+    <string name="im_new_friends_summary">View friend requests</string>
+    <string name="im_loading">Connecting to messages…</string>
+    <string name="im_connecting">Connecting to the messaging service…</string>
+    <string name="im_connected">Messages connected</string>
+    <string name="im_failed">Messages connection failed</string>
+    <string name="im_refresh">Refresh</string>
+    <string name="im_empty">No messages yet</string>
+    <string name="im_empty_hint">Tap \"Message\" on someone\'s profile to start chatting</string>
+    <string name="im_thread_empty">Say hello</string>
+    <string name="im_input_hint">Type a message</string>
+    <string name="im_send">Send</string>
+    <string name="im_sending">Sending</string>
+    <string name="im_send_failed">Failed to send</string>
+    <string name="im_other_message">[Other message]</string>
+    <string name="im_self">Me</string>
+    <string name="im_group">Group</string>
+    <string name="im_join_group">Join group</string>
+    <string name="im_join_group_id">Group ID</string>
+    <string name="im_join_group_name">Group name (optional)</string>
+    <string name="im_join_group_tip">The client can only join existing groups; groups are created by the university server.</string>
+    <string name="im_join_group_do">Join</string>
+    <string name="im_group_empty">No messages in this group yet</string>
+    <string name="im_group_sender">%1$s: %2$s</string>
+    <string name="im_video_open_other">Open with another app</string>
+    <string name="im_video_play_failed">This video can\'t be played here; opened it with another app</string>
+
+    <string name="seat_sync_auto">Check-in status syncs every 15 seconds</string>
+    <string name="seat_sync_now">Syncing check-in status…</string>
+    <string name="seat_sign_code_polling">Waiting for the scanner…</string>
+    <string name="seat_sign_code_ok">Checked in</string>
+    <string name="seat_sign_code_retrying">Network unstable, still retrying…</string>
+
+    <string name="class_reminder_test_action">Send now</string>
+    <string name="class_reminder_dnd_perm">Do Not Disturb permission</string>
+    <string name="class_reminder_exact_perm">\"Alarms &amp; reminders\" permission</string>
+    <string name="class_reminder_period_range">Periods %1$d-%2$d</string>
 </resources>

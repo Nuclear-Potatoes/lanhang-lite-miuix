@@ -31,8 +31,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,9 +44,9 @@ import com.lanhang.miuix.net.WorkApp
 import com.lanhang.miuix.session.Session
 import com.lanhang.miuix.ui.OaWebViewActivity
 import com.lanhang.miuix.ui.miuix.LanhangIcons
-import com.lanhang.miuix.ui.miuix.SchoolIcons
 import com.lanhang.miuix.ui.miuix.rememberStickyListState
 import com.lanhang.miuix.ui.miuix.markStickyListLanded
+import com.lanhang.miuix.ui.motion.pressable
 import com.lanhang.miuix.ui.miuix.stickyListLanded
 import com.lanhang.miuix.ui.shell.ReportListScroll
 import com.lanhang.miuix.ui.shell.ScrollToTop
@@ -57,90 +57,6 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Alarm
-import top.yukonga.miuix.kmp.icon.extended.BankCards
-import top.yukonga.miuix.kmp.icon.extended.Community
-import top.yukonga.miuix.kmp.icon.extended.Contacts
-import top.yukonga.miuix.kmp.icon.extended.ContactsBook
-import top.yukonga.miuix.kmp.icon.extended.ContactsCircle
-import top.yukonga.miuix.kmp.icon.extended.Email
-import top.yukonga.miuix.kmp.icon.extended.File
-import top.yukonga.miuix.kmp.icon.extended.Folder
-import top.yukonga.miuix.kmp.icon.extended.GridView
-import top.yukonga.miuix.kmp.icon.extended.Info
-import top.yukonga.miuix.kmp.icon.extended.Layers
-import top.yukonga.miuix.kmp.icon.extended.Link
-import top.yukonga.miuix.kmp.icon.extended.Lock
-import top.yukonga.miuix.kmp.icon.extended.Messages
-import top.yukonga.miuix.kmp.icon.extended.Notes
-import top.yukonga.miuix.kmp.icon.extended.Ok
-import top.yukonga.miuix.kmp.icon.extended.Play
-import top.yukonga.miuix.kmp.icon.extended.Promotions
-import top.yukonga.miuix.kmp.icon.extended.Report
-import top.yukonga.miuix.kmp.icon.extended.Weeks
-import top.yukonga.miuix.kmp.icon.extended.WorldClock
-import top.yukonga.miuix.kmp.icon.extended.FileDownloads
-import top.yukonga.miuix.kmp.icon.extended.FolderFill
-import top.yukonga.miuix.kmp.icon.extended.AddFolder
-import top.yukonga.miuix.kmp.icon.extended.ConvertFile
-import top.yukonga.miuix.kmp.icon.extended.MoveFile
-import top.yukonga.miuix.kmp.icon.extended.NotesFill
-import top.yukonga.miuix.kmp.icon.extended.Tasks
-import top.yukonga.miuix.kmp.icon.extended.Answer
-import top.yukonga.miuix.kmp.icon.extended.Reply
-import top.yukonga.miuix.kmp.icon.extended.Send
-import top.yukonga.miuix.kmp.icon.extended.Edit
-import top.yukonga.miuix.kmp.icon.extended.Create
-import top.yukonga.miuix.kmp.icon.extended.Copy
-import top.yukonga.miuix.kmp.icon.extended.Paste
-import top.yukonga.miuix.kmp.icon.extended.Rename
-import top.yukonga.miuix.kmp.icon.extended.Sort
-import top.yukonga.miuix.kmp.icon.extended.Filter
-import top.yukonga.miuix.kmp.icon.extended.Search
-import top.yukonga.miuix.kmp.icon.extended.Scan
-import top.yukonga.miuix.kmp.icon.extended.Image
-import top.yukonga.miuix.kmp.icon.extended.Photos
-import top.yukonga.miuix.kmp.icon.extended.Album
-import top.yukonga.miuix.kmp.icon.extended.Music
-import top.yukonga.miuix.kmp.icon.extended.Mic
-import top.yukonga.miuix.kmp.icon.extended.Phone
-import top.yukonga.miuix.kmp.icon.extended.Location
-import top.yukonga.miuix.kmp.icon.extended.MapAlbum
-import top.yukonga.miuix.kmp.icon.extended.Store
-import top.yukonga.miuix.kmp.icon.extended.Help
-import top.yukonga.miuix.kmp.icon.extended.Tune
-import top.yukonga.miuix.kmp.icon.extended.Translate
-import top.yukonga.miuix.kmp.icon.extended.Years
-import top.yukonga.miuix.kmp.icon.extended.Months
-import top.yukonga.miuix.kmp.icon.extended.Recent
-import top.yukonga.miuix.kmp.icon.extended.Stopwatch
-import top.yukonga.miuix.kmp.icon.extended.Timer
-import top.yukonga.miuix.kmp.icon.extended.Theme
-import top.yukonga.miuix.kmp.icon.extended.Favorites
-import top.yukonga.miuix.kmp.icon.extended.Pin
-import top.yukonga.miuix.kmp.icon.extended.Unpin
-import top.yukonga.miuix.kmp.icon.extended.Unlock
-import top.yukonga.miuix.kmp.icon.extended.Share
-import top.yukonga.miuix.kmp.icon.extended.Download
-import top.yukonga.miuix.kmp.icon.extended.UploadCloud
-import top.yukonga.miuix.kmp.icon.extended.Import
-import top.yukonga.miuix.kmp.icon.extended.Refresh
-import top.yukonga.miuix.kmp.icon.extended.Update
-import top.yukonga.miuix.kmp.icon.extended.Backup
-import top.yukonga.miuix.kmp.icon.extended.CloudFill
-import top.yukonga.miuix.kmp.icon.extended.ListView
-import top.yukonga.miuix.kmp.icon.extended.Sidebar
-import top.yukonga.miuix.kmp.icon.extended.MindMap
-import top.yukonga.miuix.kmp.icon.extended.Merge
-import top.yukonga.miuix.kmp.icon.extended.VerticalSplit
-import top.yukonga.miuix.kmp.icon.extended.Settings
-import top.yukonga.miuix.kmp.icon.extended.Carrier
-import top.yukonga.miuix.kmp.icon.extended.Blocklist
-import top.yukonga.miuix.kmp.icon.extended.All
-import top.yukonga.miuix.kmp.icon.extended.Remove
-import top.yukonga.miuix.kmp.icon.extended.Clear
-import top.yukonga.miuix.kmp.icon.extended.SelectAll
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -516,6 +432,8 @@ fun WorkPage(
                             glyphIds = glyphIds,
                             busyApp = busyApp,
                             onOpen = openApp,
+                            // 搜索过滤/分类增删时整块卡片错位滑动，而不是瞬间跳变
+                            modifier = Modifier.animateItem(),
                         )
                     }
                 }
@@ -545,7 +463,7 @@ fun WorkPage(
 private fun WorkCommonCard(
     apps: List<WorkApp>,
     hueSlots: Map<String, Int>,
-    glyphIds: Map<String, String>,
+    glyphIds: Map<String, Int>,
     busyApp: String?,
     onOpen: (WorkApp) -> Unit,
 ) {
@@ -572,7 +490,7 @@ private fun WorkCommonCard(
                         app = app,
                         size = COMMON_GLYPH_SIZE,
                         hue = hueOf(app, hueSlots),
-                        glyphId = glyphIds[app.key()],
+                        glyphRes = glyphIds[app.key()],
                     )
                     Spacer(Modifier.width(12.dp))
                     Text(
@@ -620,11 +538,12 @@ private fun WorkSectionCard(
     title: String,
     apps: List<WorkApp>,
     hueSlots: Map<String, Int>,
-    glyphIds: Map<String, String>,
+    glyphIds: Map<String, Int>,
     busyApp: String?,
     onOpen: (WorkApp) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(modifier = modifier.fillMaxWidth()) {
     WorkSectionLabel(title)
     Card(
         modifier = Modifier
@@ -639,7 +558,7 @@ private fun WorkSectionCard(
                             app = app,
                             busy = busyApp == app.id,
                             hue = hueOf(app, hueSlots),
-                            glyphId = glyphIds[app.key()],
+                            glyphRes = glyphIds[app.key()],
                             modifier = Modifier.weight(1f),
                             onClick = { onOpen(app) },
                         )
@@ -666,19 +585,20 @@ private fun AppTile(
     app: WorkApp,
     busy: Boolean,
     hue: Float,
-    glyphId: String?,
+    glyphRes: Int?,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
-            .clickable { onClick() }
+            // Nexio 式按压：图标格按下去缩到 0.92，松手弹簧回位；不带水波纹
+            .pressable(onClick = onClick, scale = 0.92f)
             .padding(vertical = 5.dp, horizontal = 2.dp)
             .alpha(if (busy) 0.45f else 1f),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        AppGlyph(app = app, hue = hue, glyphId = glyphId)
+        AppGlyph(app = app, hue = hue, glyphRes = glyphRes)
         Spacer(Modifier.height(6.dp))
         Text(
             text = app.label(),
@@ -703,11 +623,12 @@ private fun AppTile(
  * 摆在一起跟 Miuix 那张脸完全不搭。
  *
  * 画法跟课表胶囊同一套语言：色相由应用名固定（黄金角散开，同名同色），
- * 底色是低饱和浅色、图形是同色相加深（暗色主题则反过来）；图形本身取 Miuix 线性图标，
- * 按名称关键词归类，一个关键词都没命中就退回「首字」，仍然保证每个应用都能区分。
+ * 底色是低饱和浅色、图形是同色相加深（暗色主题则反过来）；图形本身是
+ * **Lucide 图标库**的线条（见下方 [WORK_GLYPHS]，每个应用一枚、整页不重复），
+ * 一个都取不到才退回「首字」。
  */
 @Composable
-private fun AppGlyph(app: WorkApp, size: Dp = GLYPH_SIZE, hue: Float, glyphId: String? = null) {
+private fun AppGlyph(app: WorkApp, size: Dp = GLYPH_SIZE, hue: Float, glyphRes: Int? = null) {
     val dark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val container = Color.hsv(hue, if (dark) 0.34f else 0.26f, if (dark) 0.30f else 0.97f)
     val tint = Color.hsv(hue, if (dark) 0.45f else 0.66f, if (dark) 0.94f else 0.50f)
@@ -718,10 +639,9 @@ private fun AppGlyph(app: WorkApp, size: Dp = GLYPH_SIZE, hue: Float, glyphId: S
             .background(container),
         contentAlignment = Alignment.Center,
     ) {
-        val glyph = glyphOf(glyphId)
-        if (glyph != null) {
+        if (glyphRes != null) {
             Icon(
-                imageVector = glyph,
+                painter = painterResource(glyphRes),
                 contentDescription = null,
                 tint = tint,
                 modifier = Modifier.size(size * 0.52f),
@@ -770,318 +690,122 @@ private fun String.hitsAny(vararg words: String): Boolean =
     words.any { this.contains(it, ignoreCase = true) }
 
 /**
- * 图标池：id → 图形。
+ * 工作页图标（2026-11-28 第九十七轮）。
  *
- * **为什么用 id 而不是直接比 `ImageVector`**：`MiuixIcons.X` 是懒加载的 getter，
- * 同一个图标取两次不保证是同一个实例，拿来当集合元素去重会漏。用字符串 id 去重才稳。
+ * 用户要求「根据工作应用名称，从网上的 SVG 图标库换一遍图标，且整页不得重复」。
+ * 原先那套是照学校原图手绘（SchoolIcons）+ Miuix 备用池，同义图标还允许复用；
+ * 现在全部换成 **Lucide**（https://lucide.dev ，ISC 许可，24×24 / stroke 2 / 圆头圆角）
+ * 的几何，逐个应用点对点映射，不再有复用例外。
  *
- * 池子要比服务端目录的应用数（50 个）大，才能保证「整页不出现重复图标」（用户第九轮第 1 条）。
+ * 图标本体在 `res/drawable/ic_work_*.xml`（每个文件头写明来源 URL），
+ * 这里只负责「应用 id → drawable」。用 id 而不是名字：本地 [WorkCatalog] 里
+ * 「室外摊点活动申请」有两条同名不同 id 的条目，靠 id 才能给出两枚不同图标。
+ *
+ * 取不到的（将来清单新增的应用）按名字关键词兜底，再取不到就用首字。
  */
-private val GLYPH_POOL: Map<String, ImageVector> = linkedMapOf(
-    // —— 照学校原图标重画的那一套（见 SchoolIcons，第二十轮）——
-    "teach" to SchoolIcons.Teach,
-    "calendar" to SchoolIcons.Calendar,
-    "chart" to SchoolIcons.Chart,
-    "clipboard" to SchoolIcons.Clipboard,
-    "bolt" to SchoolIcons.Bolt,
-    "boltYuan" to SchoolIcons.BoltYuan,
-    "card" to SchoolIcons.Card,
-    "wallet" to SchoolIcons.Wallet,
-    "handYuan" to SchoolIcons.HandYuan,
-    "wifi" to SchoolIcons.Wifi,
-    "globe" to SchoolIcons.Globe,
-    "nodes" to SchoolIcons.Nodes,
-    "gauge" to SchoolIcons.Gauge,
-    "monitor" to SchoolIcons.Monitor,
-    "megaphone" to SchoolIcons.Megaphone,
-    "seat" to SchoolIcons.Seat,
-    "book2" to SchoolIcons.Book,
-    "group" to SchoolIcons.Group,
-    "stadium" to SchoolIcons.Stadium,
-    "shield" to SchoolIcons.Shield,
-    "door" to SchoolIcons.Door,
-    "faceGate" to SchoolIcons.FaceGate,
-    "faceCamera" to SchoolIcons.FaceCamera,
-    "flask" to SchoolIcons.Flask,
-    "personX" to SchoolIcons.PersonX,
-    "personCheck" to SchoolIcons.PersonCheck,
-    "flag" to SchoolIcons.Flag,
-    "cap" to SchoolIcons.Cap,
-    "mail2" to SchoolIcons.Mail,
-    "student" to SchoolIcons.StudentAffairs,
-    "news" to SchoolIcons.News,
-    "wrench" to SchoolIcons.Wrench,
-    "mailbox" to SchoolIcons.Mailbox,
-    "sliders" to SchoolIcons.Sliders,
-    "bulb" to SchoolIcons.Bulb,
-    "tv" to SchoolIcons.Tv,
-    // —— Miuix 自带（备用 / 无对应原图标的应用）——
-    "grid" to MiuixIcons.GridView,
-    "weeks" to MiuixIcons.Weeks,
-    "notes" to MiuixIcons.Notes,
-    "lock" to MiuixIcons.Lock,
-    "email" to MiuixIcons.Email,
-    "book" to MiuixIcons.ContactsBook,
-    "report" to MiuixIcons.Report,
-    "alarm" to MiuixIcons.Alarm,
-    "messages" to MiuixIcons.Messages,
-    "promotions" to MiuixIcons.Promotions,
-    "bankcards" to MiuixIcons.BankCards,
-    "contacts" to MiuixIcons.Contacts,
-    "community" to MiuixIcons.Community,
-    "play" to MiuixIcons.Play,
-    "folder" to MiuixIcons.Folder,
-    "ok" to MiuixIcons.Ok,
-    "layers" to MiuixIcons.Layers,
-    "clock" to MiuixIcons.WorldClock,
-    "link" to MiuixIcons.Link,
-    "circle" to MiuixIcons.ContactsCircle,
-    "info" to MiuixIcons.Info,
-    "file" to MiuixIcons.File,
-    // —— 备用池：语义规则没用到的，补给「想用的图标被别的应用先占了」的那些 ——
-    "fileDownload" to MiuixIcons.FileDownloads,
-    "folderFill" to MiuixIcons.FolderFill,
-    "addFolder" to MiuixIcons.AddFolder,
-    "convertFile" to MiuixIcons.ConvertFile,
-    "moveFile" to MiuixIcons.MoveFile,
-    "notesFill" to MiuixIcons.NotesFill,
-    "tasks" to MiuixIcons.Tasks,
-    "answer" to MiuixIcons.Answer,
-    "reply" to MiuixIcons.Reply,
-    "send" to MiuixIcons.Send,
-    "edit" to MiuixIcons.Edit,
-    "create" to MiuixIcons.Create,
-    "copy" to MiuixIcons.Copy,
-    "paste" to MiuixIcons.Paste,
-    "rename" to MiuixIcons.Rename,
-    "sort" to MiuixIcons.Sort,
-    "filter" to MiuixIcons.Filter,
-    "search" to MiuixIcons.Search,
-    "scan" to MiuixIcons.Scan,
-    "image" to MiuixIcons.Image,
-    "photos" to MiuixIcons.Photos,
-    "album" to MiuixIcons.Album,
-    "music" to MiuixIcons.Music,
-    "mic" to MiuixIcons.Mic,
-    "phone" to MiuixIcons.Phone,
-    "location" to MiuixIcons.Location,
-    "map" to MiuixIcons.MapAlbum,
-    "store" to MiuixIcons.Store,
-    "help" to MiuixIcons.Help,
-    "tune" to MiuixIcons.Tune,
-    "translate" to MiuixIcons.Translate,
-    "years" to MiuixIcons.Years,
-    "months" to MiuixIcons.Months,
-    "recent" to MiuixIcons.Recent,
-    "stopwatch" to MiuixIcons.Stopwatch,
-    "timer" to MiuixIcons.Timer,
-    "theme" to MiuixIcons.Theme,
-    "favorites" to MiuixIcons.Favorites,
-    "pin" to MiuixIcons.Pin,
-    "unpin" to MiuixIcons.Unpin,
-    "unlock" to MiuixIcons.Unlock,
-    "share" to MiuixIcons.Share,
-    "download" to MiuixIcons.Download,
-    "uploadCloud" to MiuixIcons.UploadCloud,
-    "import" to MiuixIcons.Import,
-    "refresh" to MiuixIcons.Refresh,
-    "update" to MiuixIcons.Update,
-    "backup" to MiuixIcons.Backup,
-    "cloud" to MiuixIcons.CloudFill,
-    "list" to MiuixIcons.ListView,
-    "sidebar" to MiuixIcons.Sidebar,
-    "mindMap" to MiuixIcons.MindMap,
-    "merge" to MiuixIcons.Merge,
-    "split" to MiuixIcons.VerticalSplit,
-    "settings" to MiuixIcons.Settings,
-    "carrier" to MiuixIcons.Carrier,
-    "block" to MiuixIcons.Blocklist,
-    "all" to MiuixIcons.All,
-    "remove" to MiuixIcons.Remove,
-    "clear" to MiuixIcons.Clear,
-    "select" to MiuixIcons.SelectAll,
+private val WORK_GLYPHS: Map<String, Int> = mapOf(
+    // —— 常用功能 ——
+    "iFhV-7jCRjUgY8UZzdO0wE" to R.drawable.ic_work_zap,                // 查用电
+    "7eHpgOZnRxMlQFnUaPaKjM" to R.drawable.ic_work_circle_dollar_sign, // 缴电费
+    NATIVE_CAMPUS_NET_ID to R.drawable.ic_work_wifi,                   // 校园网登录（原生页）
+    "hpAuzSFQRasvPhqwaDcrvo" to R.drawable.ic_work_armchair,           // 座位预约
+    "T3rwRtF_SrMp27ZALKT78g" to R.drawable.ic_work_school,             // 智慧教务（本科生）
+    GQHW_APP_ID to R.drawable.ic_work_trophy,                          // 赣青二课
+    // —— 教学办公 ——
+    "15em3jfgTGwt_Za7eZufsQ" to R.drawable.ic_work_newspaper,          // 南航要闻
+    "xEBpkP_NSPogmsCQ31VTQ0" to R.drawable.ic_work_users,              // 掌上学工
+    "0TM-Vhi1RcUij_qOvYj-k0" to R.drawable.ic_work_scan_face,          // 宿舍门禁
+    "z3SbZ9E3TCkljD3riqTyjE" to R.drawable.ic_work_camera,             // 门禁照片更新
+    "bPmf2EoLQlQv8D4BXiJPZY" to R.drawable.ic_work_monitor,            // 校公共机房上机预约
+    "5lgJhazkTyAko4J0D3Kn9M" to R.drawable.ic_work_flask_conical,      // 实验室安全
+    "4Flx17CUQuEtGDMQzjHDt8" to R.drawable.ic_work_clipboard_check,    // 教学质量管理平台
+    // —— 校园服务 ——
+    "r9hjpgK7Tq8pjy9lcecYIQ" to R.drawable.ic_work_door_open,          // 校门进出报备
+    "iwC1GteMTfsm6ed9bvi0XY" to R.drawable.ic_work_credit_card,        // 校园一卡通
+    "hddkh6kPRIksS_z_Hd12c4" to R.drawable.ic_work_tv,                 // 校园直播
+    "s17AMagnSLErAH_CIeVUdo" to R.drawable.ic_work_mail,               // 学生邮箱
+    "p3GdGNp0QMQgbe7xnJtiuQ" to R.drawable.ic_work_book_open,          // 文档库
+    "jHeiuPCvRMEo7oVMm5Uce0" to R.drawable.ic_work_microscope,         // 大型仪器共享平台
+    "TWh2_7wzQ3Ul0kpm3Cao8g" to R.drawable.ic_work_wrench,             // 后勤报修
+    "zyQkP1-QTiAqvKGPabay1Q" to R.drawable.ic_work_mailbox,            // 书记校长信箱
+    "g209SU78R1MlXrCMyonIRk" to R.drawable.ic_work_dumbbell,           // 体育场馆预约
+    "6lPdnVkUQeIssgVQ5HQtRA" to R.drawable.ic_work_bot,                // 航小导
+    // —— 网上办事 ——
+    "hOVPVnZOQekiRl9lGADNqw" to R.drawable.ic_work_building_2,         // 网上办事大厅
+    "wG0di5DIRzonP1UQ767mz4" to R.drawable.ic_work_file_check,         // 新闻稿件报审
+    "pKl9toyhS5QoJ-14VPkYrg" to R.drawable.ic_work_flag,               // 室外摊点活动申请（保卫处）
+    "dQV2uiBRR1QuACV9cCrfOk" to R.drawable.ic_work_key,                // 教学楼门禁卡申请
+    "dK_51v66RH0o1D0qcJ1i7M" to R.drawable.ic_work_tent,               // 室外摊点活动申请（另一入口）
+    "LXZiZfqORF4nFM-43sKEp8" to R.drawable.ic_work_plane,              // 出差申请审批
+    "zM1c0Z66R9Ylcw2ZzJGe6U" to R.drawable.ic_work_user_x,             // 研究生休学审批
+    "tzU1_RA_SgsiSx2ADReOcU" to R.drawable.ic_work_award,              // 创新创业奖学金申报
+    "sx-ZgQpXQyIqnvZeWlx55c" to R.drawable.ic_work_scroll_text,        // 法人证书使用申请
+    "qLW3JrnBThYrrZvFZpBQCw" to R.drawable.ic_work_siren,              // 安全一键通
+    "qGyuslWIR-osigJItPNQpU" to R.drawable.ic_work_user_check,         // 研究生复学审批
+    "g04-XVNmR9ku65Aqwouoiw" to R.drawable.ic_work_hand_coins,         // 研究生临时困难补助
+    "afYcRIrLQr4lm9DjhMd1ig" to R.drawable.ic_work_id_card,            // 本科生门禁卡申请
+    "Ty0DtNKFQ3Qop5FWIwA1M8" to R.drawable.ic_work_lock_open,          // 专项学术资源访问开通
+    "Ouq-a_oeRyAgt43b7fUN0A" to R.drawable.ic_work_calendar_check,     // 研究生请销假
+    "Hfb6uPy7RuUjhaqoSCqpt8" to R.drawable.ic_work_server,             // 数据中心机房托管设备申请
+    "Fl7-xntcSJ0kri7XWFMjRg" to R.drawable.ic_work_cpu,                // 高性能计算账户申请
+    "B6rwE43QQ_In-3tnItbvrE" to R.drawable.ic_work_badge_check,        // 研究生开通门禁卡申请
+    "7K1_A1vPSt4p9pMtBcM-G4" to R.drawable.ic_work_megaphone,          // 校园宣传品布置申请表
+    "3paHHXdmSIwnvlLud8flao" to R.drawable.ic_work_hard_hat,           // 校内施工许可证审批
+    // —— 网络服务 ——
+    "8K67Pc8VR-YhPP7clrJ66A" to R.drawable.ic_work_file_code,          // 高性能计算平台文档
+    "LTghTxJWR-grqgwNoEcOOM" to R.drawable.ic_work_gauge,              // 校园网测速
+    "h1W8qN_GQp4gXwME-uEoIA" to R.drawable.ic_work_router,             // 网络故障报修
+    "I6NLT2QhS_4m1ytlN8thiI" to R.drawable.ic_work_globe,              // 显示我的IP地址
+    // —— 图书馆 ——
+    "I5ofivvBTr8tZtowP1HiQo" to R.drawable.ic_work_library,            // 掌上图书馆
+    "DY2nZJ84TWokD39ySDA0fg" to R.drawable.ic_work_presentation,       // 研讨室预约
 )
 
-/**
- * 同义替代：首选图标被别的应用先占了时，按这张表继续找**意思仍然对得上**的图标，
- * 而不是随手从备用池里捞一个（否则「网络故障报修」会拿到一个音符）。
- * 表里列到的 id 都没空位了，才落到备用池。
- */
-private val GLYPH_ALTERNATIVES: Map<String, List<String>> = mapOf(
-    "teach" to listOf("teach", "grid", "weeks"),
-    "calendar" to listOf("calendar", "weeks", "clock"),
-    "chart" to listOf("chart", "notes", "report"),
-    "clipboard" to listOf("clipboard", "file", "tasks"),
-    "bolt" to listOf("bolt", "boltYuan", "theme"),
-    "boltYuan" to listOf("boltYuan", "wallet", "card"),
-    "card" to listOf("card", "bankcards", "wallet"),
-    "wallet" to listOf("wallet", "card", "bankcards"),
-    "handYuan" to listOf("handYuan", "wallet", "card"),
-    "wifi" to listOf("wifi", "link", "globe"),
-    "globe" to listOf("globe", "link", "wifi"),
-    "nodes" to listOf("nodes", "layers", "mindMap"),
-    "gauge" to listOf("gauge", "stopwatch", "timer"),
-    "monitor" to listOf("monitor", "file", "list"),
-    "megaphone" to listOf("megaphone", "promotions", "messages"),
-    "seat" to listOf("seat", "book2", "group"),
-    "book2" to listOf("book2", "book", "notes"),
-    "group" to listOf("group", "contacts", "community"),
-    "stadium" to listOf("stadium", "alarm", "layers"),
-    "shield" to listOf("shield", "ok", "lock"),
-    "door" to listOf("door", "lock", "block"),
-    "faceGate" to listOf("faceGate", "scan", "lock"),
-    "faceCamera" to listOf("faceCamera", "scan", "photos"),
-    "flask" to listOf("flask", "help", "tune"),
-    "personX" to listOf("personX", "block", "clear"),
-    "personCheck" to listOf("personCheck", "ok", "select"),
-    "flag" to listOf("flag", "promotions", "pin"),
-    "cap" to listOf("cap", "years", "notes"),
-    "mail2" to listOf("mail2", "email", "send"),
-    "student" to listOf("student", "contacts", "circle"),
-    "news" to listOf("news", "report", "file"),
-    "wrench" to listOf("wrench", "report", "tune"),
-    "mailbox" to listOf("mailbox", "messages", "reply"),
-    "sliders" to listOf("sliders", "tune", "settings"),
-    "bulb" to listOf("bulb", "help", "info"),
-    "tv" to listOf("tv", "play", "photos"),
-    "grid" to listOf("grid", "list", "sidebar"),
-    "weeks" to listOf("weeks", "list"),
-    "notes" to listOf("notes", "notesFill", "tasks"),
-    "bolt" to listOf("bolt", "theme", "update"),
-    "lock" to listOf("lock", "unlock", "block"),
-    "email" to listOf("email", "send"),
-    "book" to listOf("book", "notes", "layers"),
-    "report" to listOf("report", "tasks", "convertFile"),
-    "alarm" to listOf("alarm", "timer", "stopwatch"),
-    "messages" to listOf("messages", "reply", "answer", "send"),
-    "promotions" to listOf("promotions", "share", "download"),
-    "bankcards" to listOf("bankcards", "store"),
-    "contacts" to listOf("contacts", "circle", "all"),
-    "community" to listOf("community", "help"),
-    "play" to listOf("play", "mic", "photos"),
-    "folder" to listOf("folder", "folderFill", "addFolder"),
-    "ok" to listOf("ok", "select"),
-    "layers" to listOf("layers", "mindMap", "merge", "split"),
-    "clock" to listOf("clock", "recent", "years", "months"),
-    "link" to listOf("link", "update", "refresh", "carrier"),
-    "circle" to listOf("circle", "contacts", "all"),
-    "info" to listOf("info", "help", "list"),
-    "file" to listOf("file", "convertFile", "moveFile", "import"),
-)
+/** 整页图标全集（按上面声明的顺序）；某个应用的首选被先来的占用时从这里补位。 */
+private val WORK_GLYPH_ORDER: List<Int> = WORK_GLYPHS.values.distinct()
 
-/**
- * 通用兜底：语义图标全被占完（比如六个「…申请」挤在一起）时，先在这几个「文档 / 申请」类的
- * 图标里找空位，实在没了才从整池里拿。比随机捞一个音符/时钟好看得多。
- */
-private val GENERIC_DOC_IDS = listOf(
-    "file", "convertFile", "moveFile", "import", "copy", "paste", "edit", "create",
-    "notes", "notesFill", "tasks", "report", "list", "favorites", "answer", "send",
-)
-
-/** 备用池的取值顺序（就是上面这张表的声明顺序） */
-private val GLYPH_IDS: List<String> = GLYPH_POOL.keys.toList()
-
-/** 名称 → 图标 id；返回 null 表示没什么语义可挖，交给备用池 */
-/**
- * 名称 → 图标 id。
- *
- * 2026-10-27 第二十轮用户要求：「工作的图标重绘依据是学校的原图标，依照学校的原图标进行重绘，
- * 主要优化线条流畅度，基本样式保留」——所以规则不再按「大致语义」抓 Miuix 图标，而是逐个对上
- * 学校办事大厅里那枚图标的形状（见 [SchoolIcons]）。顺序从具体到宽泛，
- * 免得「研究生休学审批」被「研究生」抢去学士帽、「研究生临时困难补助」被抢成学位服。
- */
-private fun WorkApp.glyphId(): String? {
+/** 名称兜底：只给「清单里新冒出来的应用」用；已登记的一律以 [WORK_GLYPHS] 为准。 */
+private fun WorkApp.fallbackGlyph(): Int? {
     val n = displayName
     return when {
-        n.hitsAny("办事大厅", "一站式") -> "grid"
-        // —— 教学 ——
-        n.hitsAny("教务") -> "teach"
-        n.hitsAny("课表", "课程", "选课") -> "calendar"
-        n.hitsAny("成绩", "绩点", "分数") -> "chart"
-        n.hitsAny("质量", "评教", "评价") -> "clipboard"
-        // —— 用电 / 缴费 ——
-        n.hitsAny("缴电费", "缴费", "充值") -> "boltYuan"
-        n.hitsAny("用电", "电量", "水电") -> "bolt"
-        n.hitsAny("一卡通", "校园卡", "银行卡") -> "card"
-        n.hitsAny("财务", "报销", "经费") -> "wallet"
-        n.hitsAny("补助", "资助", "困难", "贷款", "勤工") -> "handYuan"
-        n.hitsAny("奖学金", "创新创业", "申报奖") -> "cap"
-        // —— 门户 / 身份 ——
-        n.hitsAny("邮箱", "邮件") -> "mail2"
-        n.hitsAny("学工", "辅导员", "航小导", "AI", "助手") -> "student"
-        n.hitsAny("门禁照片", "照片更新", "人脸采集") -> "faceCamera"
-        n.hitsAny("宿舍门禁", "人脸门禁") -> "faceGate"
-        n.hitsAny("门禁", "闸机", "通行", "进出", "校门") -> "door"
-        n.hitsAny("休学", "停学", "离职") -> "personX"
-        n.hitsAny("复学", "重新入学") -> "personCheck"
-        // —— 场馆 / 生活 ——
-        n.hitsAny("图书馆", "借阅", "书香", "学术资源") -> "book2"
-        n.hitsAny("座位") -> "seat"
-        n.hitsAny("研讨室") -> "group"
-        n.hitsAny("场馆", "体育", "场地", "操场") -> "stadium"
-        // —— 网络 / 信息化 ——
-        n.hitsAny("测速") -> "gauge"
-        n.hitsAny("显示我的IP", "IP地址") -> "monitor"
-        n.hitsAny("校园网", "一键认证", "上网认证", "wifi", "WiFi") -> "wifi"
-        n.hitsAny("账号", "密码", "上网") -> "globe"
-        n.hitsAny("算力", "高性能", "集群", "托管") -> "nodes"
-        n.hitsAny("实验") -> "flask"
-        n.hitsAny("仪器", "机房", "设备") -> "sliders"
-        n.hitsAny("文档库", "知识", "资料") -> "bulb"
-        // —— 服务 / 报修 / 通知 ——
-        n.hitsAny("报修", "维修", "故障") -> "wrench"
-        n.hitsAny("信箱", "意见", "留言", "反馈") -> "mailbox"
-        n.hitsAny("摊点", "活动", "布置", "宣传品") -> "flag"
-        n.hitsAny("新闻", "稿件", "要闻", "公告", "宣传部") -> "news"
-        n.hitsAny("直播", "视频", "录播", "电视") -> "tv"
-        n.hitsAny("通知", "服务") -> "megaphone"
-        n.hitsAny("安全", "应急", "平安", "一键通") -> "shield"
-        // —— 审批类兜底：一只夹板 + 勾 ——
-        n.hitsAny("申请", "审批", "申报", "报审", "报备", "备案", "流程", "出差",
-                  "请假", "销假", "证明", "许可", "证书") -> "clipboard"
+        n.hitsAny("教务") -> R.drawable.ic_work_school
+        n.hitsAny("课表", "课程", "选课") -> R.drawable.ic_work_calendar_check
+        n.hitsAny("成绩", "绩点") -> R.drawable.ic_work_clipboard_check
+        n.hitsAny("邮箱", "邮件") -> R.drawable.ic_work_mail
+        n.hitsAny("门禁", "闸机", "通行", "进出", "校门") -> R.drawable.ic_work_key
+        n.hitsAny("报修", "维修", "故障") -> R.drawable.ic_work_wrench
+        n.hitsAny("新闻", "稿件", "要闻", "公告") -> R.drawable.ic_work_newspaper
+        n.hitsAny("直播", "视频", "电视") -> R.drawable.ic_work_tv
+        n.hitsAny("图书馆", "借阅", "书香") -> R.drawable.ic_work_book_open
+        n.hitsAny("用电", "电量", "水电") -> R.drawable.ic_work_zap
+        n.hitsAny("缴费", "电费") -> R.drawable.ic_work_circle_dollar_sign
+        n.hitsAny("上网", "校园网", "wifi", "WiFi") -> R.drawable.ic_work_wifi
+        n.hitsAny("安全", "应急", "一键通") -> R.drawable.ic_work_siren
+        n.hitsAny("申请", "审批", "申报", "报审", "报备", "许可", "证书", "请假") ->
+            R.drawable.ic_work_file_check
         else -> null
     }
 }
 
 /**
- * 学校原图标那套 id：语义相同时允许复用。
+ * 给「常用 + 全部分类」每个应用分配一枚图标，同一页内**不重复**。
  *
- * 第二十轮改了图标来源之后，「新闻稿件报审」和「南航要闻」本来就是同一个意思，
- * 硬塞两个不同图标反而更乱；而 Miuix 备用池（音符/时钟这种）依然保持全页不重复，
- * 免得又回到第九轮那种「一堆随机图标」的观感。色相按顺序错开，一对同义图标也不会糊在一起。
+ * 优先用 [WORK_GLYPHS] 里登记的那枚；万一两个应用撞上同一枚（只有兜底路径才可能），
+ * 后到的从 [WORK_GLYPH_ORDER] 里拿一个还空着的，保证用户看到的图标两两不同。
  */
-private val SCHOOL_GLYPH_IDS: Set<String> = setOf(
-    "teach", "calendar", "chart", "clipboard", "bolt", "boltYuan", "card", "wallet",
-    "handYuan", "wifi", "globe", "nodes", "gauge", "monitor", "megaphone", "seat",
-    "book2", "group", "stadium", "shield", "door", "faceGate", "faceCamera", "flask",
-    "personX", "personCheck", "flag", "cap", "mail2", "student", "news", "wrench",
-    "mailbox", "sliders", "bulb", "tv",
-)
-
-private fun assignGlyphIds(apps: List<WorkApp>): Map<String, String> {
-    val used = HashSet<String>()
-    val out = LinkedHashMap<String, String>()
+private fun assignGlyphIds(apps: List<WorkApp>): Map<String, Int> {
+    val free = WORK_GLYPH_ORDER.toMutableSet()
+    val out = LinkedHashMap<String, Int>()
     apps.forEach { app ->
         val key = app.key()
         if (out.containsKey(key)) return@forEach
-        val preferred = app.glyphId()
-        // 先试首选，再试它的同义替代，最后才从备用池里拿一个没人用的
-        val semantic = GLYPH_ALTERNATIVES[preferred].orEmpty().ifEmpty { listOfNotNull(preferred) }
-        val chosen = semantic.firstOrNull { id ->
-            if (id in SCHOOL_GLYPH_IDS) return@firstOrNull true
-            used.add(id)
-        }
-            ?: GENERIC_DOC_IDS.firstOrNull { used.add(it) }
-            ?: GLYPH_IDS.firstOrNull { used.add(it) }
-            ?: preferred
-            ?: "grid"
-        out[key] = chosen
+        val preferred = app.id?.let { WORK_GLYPHS[it] } ?: app.fallbackGlyph()
+        val chosen = preferred?.takeIf { free.remove(it) }
+            ?: WORK_GLYPH_ORDER.firstOrNull { free.remove(it) }
+        if (chosen != null) out[key] = chosen
     }
     return out
 }
-
-/** 名称 → 图形；返回 null 表示用首字兜底 */
-private fun glyphOf(id: String?): ImageVector? = id?.let { GLYPH_POOL[it] }
 
 /** 课表、成绩这些 App 里已经有原生 Tab 的应用，工作页不必再列一遍 */
 private val NATIVE_DUPLICATE_WORDS = listOf("课表", "课程", "成绩")

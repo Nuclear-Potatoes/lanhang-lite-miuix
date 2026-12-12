@@ -308,7 +308,7 @@
     <string name="error_content_empty">文字或图片至少需要一项</string>
     <string name="web_title_fallback">应用</string>
     <!-- 2026-10-27 第十八轮：OA 应用页的空白/失败出路 -->
-    <string name="oa_open_app_failed">没有找到能打开它的应用</string>    <string name="oa_page_blank_hint">页面可能是空白的</string>
+    <string name="oa_open_app_failed">没有找到能打开它的应用</string>    <string name="oa_page_blank_hint">页面没有加载出来，请检查网络后重试</string>
     <string name="oa_page_reload">重新加载</string>
     <!-- 2026-11-15 第八十二/八十三轮：一卡通充值走微信内 JSAPI，外部 App 拉不起来时的出路 -->
     <string name="oa_ykt_pay_qr_title">用微信扫码充值</string>
@@ -625,6 +625,7 @@
     <string name="campus_net_status_unknown">无法连接认证服务器</string>
     <string name="campus_net_title">校园网</string>
     <string name="campus_net_unreachable">未连接校园网，请先连接 NCHU_Wireless</string>
+    <string name="campus_net_unreachable_on_wifi">认证服务器无响应：请确认已连接 NCHU_Wireless；若已连接，请关闭 VPN / 代理，并检查系统是否限制了本应用的无线局域网访问，然后重试</string>
     <string name="error_library_empty">图书馆服务返回了空内容</string>
     <string name="error_library_login">图书馆系统登录失败，请重新登录蓝航后再试</string>
     <string name="error_library_payload">图书馆服务返回的数据无法解析</string>
@@ -795,6 +796,7 @@
     <string name="class_reminder_next_value">%1$s · 第 %2$d 节</string>
     <string name="class_reminder_summary_off">已关闭</string>
     <string name="class_reminder_summary_blocked">已开启 · 缺少通知权限</string>
+    <string name="class_reminder_summary_channel_off">已开启 · 通知渠道已关闭</string>
     <string name="class_reminder_summary_on">已开启 · %1$s</string>
     <string name="class_reminder_no_permission">没有通知权限，提醒不会出现。请到系统设置里允许本应用发送通知。</string>
     <string name="class_reminder_no_exact">未授予「闹钟和提醒」权限，提醒可能晚几分钟。</string>

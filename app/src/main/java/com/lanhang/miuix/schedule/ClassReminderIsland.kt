@@ -70,6 +70,10 @@ object ClassReminderIsland {
         method.invoke(null, "persist.sys.feature.island", false) as Boolean
     }.getOrDefault(false)
 
+    /** 本机支持岛且岛渠道没被用户关闭 = 岛这条出口可用 */
+    fun canDeliver(context: Context): Boolean =
+        isSupported() && !islandChannelDisabled(context)
+
     /**
      * 课前提醒：画一张带倒计时的岛。
      *
@@ -156,6 +160,12 @@ object ClassReminderIsland {
     private fun nm(context: Context): NotificationManager? =
         context.getSystemService(NotificationManager::class.java)
 
+    private fun islandChannelDisabled(context: Context): Boolean {
+        val manager = nm(context) ?: return false
+        return manager.getNotificationChannel(CHANNEL_ID)?.importance ==
+            NotificationManager.IMPORTANCE_NONE
+    }
+
     private fun ensureChannel(context: Context) {
         val manager = nm(context) ?: return
         if (manager.getNotificationChannel(CHANNEL_ID) != null) return
@@ -216,6 +226,12 @@ object ClassReminderIsland {
     }
 
     private fun post(context: Context, id: Int, title: String, content: String, param: String): Boolean {
+        // 岛渠道被用户关掉时系统同样静默丢弃，notify() 却不会抛异常。
+        // 这里必须主动返回 false，调用方才会回落普通通知，而不是「什么都不出现」。
+        if (islandChannelDisabled(context)) {
+            Log.w(TAG, "island channel disabled, fall back to normal notification")
+            return false
+        }
         ensureChannel(context)
         val open = PendingIntent.getActivity(
             context,

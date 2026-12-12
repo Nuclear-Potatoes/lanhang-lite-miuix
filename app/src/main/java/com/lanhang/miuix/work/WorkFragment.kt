@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,6 +43,14 @@ class WorkFragment : Fragment() {
 
     /** 页面栈：ROOT 永远在栈底，其余按推入顺序压栈 */
     private val stack = mutableStateListOf(WorkRoute.ROOT)
+
+    /**
+     * 「我的预约」的刷新信号：从签到码页退出时 +1（第一百零四轮）。
+     *
+     * 扫码签到是服务端改的订单状态，页面组合还留着旧列表时不会自己刷新，
+     * 用户看到的就是「扫完码状态不变，只有手动刷新才有效」。
+     */
+    private var bookingsRefresh = mutableIntStateOf(0)
 
     private val page: WorkRoute get() = stack.last()
 
@@ -79,9 +88,13 @@ class WorkFragment : Fragment() {
                         WorkRoute.LIBRARY_BOOKINGS -> SeatBookingsScreen(
                             onOpenSignCode = { push(WorkRoute.LIBRARY_SIGN_CODE) },
                             modifier = Modifier.fillMaxSize(),
+                            refreshKey = bookingsRefresh.intValue,
                         )
 
-                        WorkRoute.LIBRARY_SIGN_CODE -> SeatSignCodeScreen(modifier = Modifier.fillMaxSize())
+                        WorkRoute.LIBRARY_SIGN_CODE -> SeatSignCodeScreen(
+                            modifier = Modifier.fillMaxSize(),
+                            onSignedIn = { pop() },
+                        )
                     }
                 }
                 LaunchedEffect(page) { syncToolbar() }
@@ -100,7 +113,10 @@ class WorkFragment : Fragment() {
     }
 
     private fun pop() {
-        if (stack.size > 1) stack.removeAt(stack.lastIndex)
+        if (stack.size <= 1) return
+        val leaving = stack.removeAt(stack.lastIndex)
+        // 从签到码页回来（自动返回或手动点返回）都强制刷新一次「我的预约」
+        if (leaving == WorkRoute.LIBRARY_SIGN_CODE) bookingsRefresh.intValue++
     }
 
     private fun syncToolbar() {

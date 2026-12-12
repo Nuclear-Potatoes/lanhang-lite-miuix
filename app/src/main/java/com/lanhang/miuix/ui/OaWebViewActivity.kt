@@ -52,9 +52,11 @@ import com.lanhang.miuix.work.WorkRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -193,6 +195,15 @@ class OaWebViewActivity : AppCompatActivity() {
     /** 最近一次 `onPageFinished` 量到的正文长度（-1 = 还没量过） */
     private var bodyBits by mutableStateOf(-1)
 
+    /**
+     * 本次导航主框架是否失败（未联网 / DNS 失败 / 站点不可达）。
+     *
+     * 必须单独记：WebView 加载失败后仍会回调一次 `onPageFinished`（内容是一张空白错误页），
+     * 那里的白板检测会把 [pageTrouble] 算回 false，把「重新加载 / 用浏览器打开」的提示卡
+     * 又收回去 —— 用户看到的就是纯白屏（2026-11-29：「未联网状态下进入会白屏」）。
+     */
+    private var loadFailed = false
+
     /** 预检用的协程作用域（本页销毁就取消） */
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -248,8 +259,20 @@ class OaWebViewActivity : AppCompatActivity() {
         }
         titleText = intent.getStringExtra(EXTRA_TITLE) ?: getString(R.string.web_title_fallback)
 
-        // 真正的落地地址在本页里异步解析：网关要跳好几次，慢的时候十几秒。
-        // 界面先出来（加载态），用户随时可以返回，也能立刻去看别的应用。
+        // 白板看门狗：12s 内正文还是没画出来，就不再假装「还在加载」，把「重新加载 / 用浏览器打开」
+        // 的出路摆出来。**三条落地路径都要装**——之前只有「带预检」这条装了，未联网时从校园网
+        // 账号页进来（只带 appId）就永远停在加载态，用户看到的就是白屏。
+        fun armBlankWatchdog() {
+            uiScope.launch {
+                kotlinx.coroutines.delay(12_000)
+                if (!firstPaintDone && !pageTrouble) {
+                    android.util.Log.i("OaWebView", "12s 正文仍为空 -> 判定白板，露出提示")
+                    pageTrouble = true
+                }
+            }
+        }
+        armBlankWatchdog()
+
         val preflightUrl = intent.getStringExtra(EXTRA_PREFLIGHT_URL)
         val appId = intent.getStringExtra(EXTRA_APP_ID)
         if (preflightUrl.isNullOrBlank()) {
@@ -261,9 +284,13 @@ class OaWebViewActivity : AppCompatActivity() {
                 // 有 appId：等现取 token 完成再落地 url —— createWebView 是在 url 落地时
                 // 才建 WebView 并读 headers 的，token 必须在此之前就位（赋值顺序不能反）。
                 uiScope.launch {
-                    val fresh = withContext(Dispatchers.IO) {
+                    // 最多等 6s：未联网 / 校园网未认证时 OkHttp 会一直等到 callTimeout(25s)，
+                    // 这段时间页面只有一个加载态，用户会当成白屏。超时就直接落地 URL，
+                    // 让 WebView 自己报错，再看门狗把提示卡露出来。
+                    val fetch = async(Dispatchers.IO) {
                         runCatching { com.lanhang.miuix.net.RceApi.getAppToken(appId) }.getOrNull()
                     }
+                    val fresh = withTimeoutOrNull(6_000) { fetch.await() }
                     resolvedToken = fresh?.takeIf { it.isNotBlank() }
                     android.util.Log.i(
                         "OaWebView", "无预检现取token appId=$appId 成功=" + (resolvedToken != null),
@@ -289,14 +316,6 @@ class OaWebViewActivity : AppCompatActivity() {
                         " url=" + hideQuery(launch?.url ?: preflightUrl),
                 )
                 resolvedUrl = launch?.url?.takeIf { it.isNotBlank() } ?: preflightUrl
-            }
-            // 白板看门狗：12s 内正文一直是空的，就不再假装「还在加载」，把出路摆出来
-            uiScope.launch {
-                kotlinx.coroutines.delay(12_000)
-                if (bodyBits <= 0 && !pageTrouble) {
-                    android.util.Log.i("OaWebView", "12s 正文仍为空 -> 判定白板，露出提示")
-                    pageTrouble = true
-                }
             }
         }
 
@@ -361,8 +380,13 @@ IconButton(onClick = { finishNow() }) {
                                     text = stringResource(R.string.oa_page_reload),
                                     onClick = {
                                         pageTrouble = false
+                                        firstPaintDone = false
+                                        bodyBits = -1
+                                        loadFailed = false
                                         loading = true
                                         webView?.reload()
+                                        // 重新加载也可能再次卡住，看门狗要重新装
+                                        armBlankWatchdog()
                                     },
                                 )
                                 TextButton(
@@ -524,6 +548,142 @@ IconButton(onClick = { finishNow() }) {
             var tries = 0;
             var timer = setInterval(function () {
                 try { window.__lhScanPatch(); } catch (e) { }
+                if (++tries > 120) clearInterval(timer);
+            }, 250);
+        })()
+    """.trimIndent()
+    /**
+     * 第一百零三轮：接管二课网页的定位入口。
+     *
+     * 站点在青新闻 App 里靠原生注入的 `window.callOpenLocation` 取位置（活动打卡 / 定位签到），
+     * 在我们的 WebView 里这个函数根本不存在；`CP2.getLocation`、`uni.getLocation` 这两条
+     * 名字相近的路径也一并接管，免得站点换个写法又断。三条路径最后都落到 `LhLoc.locate`，
+     * 原生取到点后回调 `__lhLocDeliver`。
+     *
+     * 回包形状沿用扫码桥：`{code:1, data:{...}}`，同时把经纬度平铺在顶层，
+     * 兼容「读 res.data.latitude」和「读 res.latitude」两种写法。
+     * 回调函数声明了两个及以上形参时（`function(lat, lng)`），按「经纬度分开传」调用。
+     */
+    private val LOCATION_BRIDGE_JS = """
+        (function () {
+            if (window.__lhLocHooked) {
+                try { window.__lhLocPatch && window.__lhLocPatch(); } catch (e) { }
+                return;
+            }
+            window.__lhLocHooked = true;
+
+            function callNative(type) {
+                return new Promise(function (resolve) {
+                    window.__lhLocResolve = resolve;
+                    try {
+                        LhLoc.locate(type || 'gcj02');
+                    } catch (e) {
+                        console.log('LhLoc: call failed ' + e);
+                        resolve({ code: 0, msg: 'bridge unavailable' });
+                    }
+                });
+            }
+
+            window.__lhLocDeliver = function (res) {
+                var r = window.__lhLocResolve;
+                window.__lhLocResolve = null;
+                if (typeof r === 'function') {
+                    try { r(res || { code: 0 }); } catch (e) { }
+                }
+            };
+
+            function normType(t) {
+                t = (t || '').toString().toLowerCase();
+                return t.indexOf('wgs') >= 0 ? 'wgs84' : 'gcj02';
+            }
+
+            function ok(r) { return r && r.code === 1; }
+
+            window.__lhLocPatch = function () {
+                try {
+                    var cp = window.CP2;
+                    if (cp && cp.getLocation !== window.__lhCP2GetLocation) {
+                        window.__lhCP2GetLocation = function (opts) {
+                            opts = opts || {};
+                            return callNative(normType(opts.type)).then(function (r) {
+                                try {
+                                    if (ok(r)) {
+                                        if (opts.success) opts.success(r.data || r);
+                                    } else if (opts.fail) {
+                                        opts.fail(r || {});
+                                    }
+                                    if (opts.complete) opts.complete(r || {});
+                                } catch (e) { }
+                                return r;
+                            });
+                        };
+                        cp.getLocation = window.__lhCP2GetLocation;
+                        console.log('LhLoc: CP2.getLocation patched');
+                    }
+                } catch (e) { console.log('LhLoc: patch CP2 failed ' + e); }
+
+                try {
+                    if (window.uni && typeof window.uni.getLocation === 'function' &&
+                        window.uni.getLocation !== window.__lhUniGetLocation) {
+                        window.__lhUniGetLocation = function (opts) {
+                            opts = opts || {};
+                            return callNative(normType(opts.type)).then(function (r) {
+                                try {
+                                    if (ok(r)) {
+                                        if (opts.success) opts.success({
+                                            latitude: r.latitude, longitude: r.longitude,
+                                            speed: r.speed || 0, accuracy: r.accuracy || 0,
+                                            altitude: r.altitude || 0, address: r.address || ''
+                                        });
+                                    } else if (opts.fail) {
+                                        opts.fail({ errMsg: 'getLocation:fail ' + ((r && r.msg) || '') });
+                                    }
+                                    if (opts.complete) opts.complete({});
+                                } catch (e) { }
+                                return r;
+                            });
+                        };
+                        window.uni.getLocation = window.__lhUniGetLocation;
+                        console.log('LhLoc: uni.getLocation patched');
+                    }
+                } catch (e) { console.log('LhLoc: patch uni failed ' + e); }
+
+                try {
+                    if (window.callOpenLocation !== window.__lhCallOpenLocation) {
+                        window.__lhCallOpenLocation = function (a, b) {
+                            var opts = (a && typeof a === 'object') ? a : {};
+                            var cb = (typeof a === 'function') ? a
+                                : ((typeof a === 'string') ? window[a] : null);
+                            console.log('LhLoc: intercept callOpenLocation');
+                            return callNative(normType(opts.type)).then(function (r) {
+                                try {
+                                    if (typeof cb === 'function') {
+                                        if (cb.length >= 2) cb(r.latitude, r.longitude, r);
+                                        else cb(r);
+                                    }
+                                } catch (e) { }
+                                try {
+                                    if (ok(r)) { if (opts.success) opts.success(r.data || r); }
+                                    else if (opts.fail) opts.fail(r || {});
+                                    if (opts.complete) opts.complete(r || {});
+                                    if (typeof b === 'function') b(r);
+                                } catch (e) { }
+                                return r;
+                            });
+                        };
+                        window.callOpenLocation = window.__lhCallOpenLocation;
+                        console.log('LhLoc: callOpenLocation installed');
+                    }
+                } catch (e) { console.log('LhLoc: patch callOpenLocation failed ' + e); }
+            };
+
+            window.__lhLocPatch();
+            console.log('LhLoc: bridge installed CP2=' + (typeof window.CP2) +
+                ' uni=' + (typeof window.uni));
+            // 与扫码桥同理：站点是单页应用，桥对象可能首屏之后才挂上，轮询补挂 30 秒
+            var tries = 0;
+            var timer = setInterval(function () {
+                try { window.__lhLocPatch(); } catch (e) { }
                 if (++tries > 120) clearInterval(timer);
             }, 250);
         })()
@@ -931,6 +1091,14 @@ IconButton(onClick = { finishNow() }) {
     private var pendingScanAfterPermission = false
 
     /**
+     * 第一百零三轮：网页定位的挂起状态。
+     * - [pendingLocType]：`LhLoc.locate` 等系统权限时的目标坐标系；
+     * - [pendingGeoCallback]：H5 标准 `navigator.geolocation` 的授权回调，拿到权限再 invoke。
+     */
+    private var pendingLocType: String? = null
+    private var pendingGeoCallback: Pair<String?, GeolocationPermissions.Callback>? = null
+
+    /**
      * 第七十七轮：网页里的 LhScan.scan 落到这里，起原生扫码页。
      * 必须在主线程开 Activity，JavascriptInterface 的回调线程不是主线程。
      *
@@ -965,6 +1133,84 @@ IconButton(onClick = { finishNow() }) {
                 toast("扫码页启动失败：" + (it.message ?: it.javaClass.simpleName))
                 resolveScanCancelled()
             }
+    }
+
+    /**
+     * 第一百零三轮：网页里的 `LhLoc.locate` 落到这里。
+     * JS 接口的回调线程不是主线程，先切回来；没权限就先申请，拿到后再取点。
+     */
+    fun startLocateForWeb(type: String?) {
+        val target = if (type == "wgs84") "wgs84" else "gcj02"
+        runOnUiThread {
+            if (WebLocation.hasPermission(this)) {
+                fetchAndDeliverLocation(target)
+                return@runOnUiThread
+            }
+            android.util.Log.i("OaWebView", "location: 定位权限未授予，先申请 type=" + target)
+            pendingLocType = target
+            runCatching {
+                requestPermissions(
+                    arrayOf(
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION,
+                    ),
+                    REQUEST_WEB_LOCATION,
+                )
+            }.onFailure {
+                android.util.Log.w("OaWebView", "location: 权限申请发起失败", it)
+                pendingLocType = null
+                toast("无法申请定位权限，请在系统设置里允许「蓝航」使用位置信息")
+                deliverLocationFailure("定位权限申请失败")
+            }
+        }
+    }
+
+    /** 取点并回给网页；[WebLocation] 保证回调在主线程。 */
+    private fun fetchAndDeliverLocation(type: String) {
+        WebLocation.fetch(this, type, 12000L) { fix ->
+            if (fix == null) {
+                deliverLocationFailure("定位失败，请确认系统定位已开启")
+            } else {
+                deliverLocationSuccess(fix, type)
+            }
+        }
+    }
+
+    /** 按站点约定回包：`code=1` + `data`，同时平铺一份顶层字段（见 [LOCATION_BRIDGE_JS]）。 */
+    private fun deliverLocationSuccess(fix: WebLocation.Fix, type: String) {
+        val web = webView ?: return
+        fun body() = org.json.JSONObject().apply {
+            put("latitude", fix.latitude)
+            put("longitude", fix.longitude)
+            put("accuracy", fix.accuracy.toDouble())
+            put("speed", fix.speed.toDouble())
+            put("altitude", fix.altitude)
+            put("address", fix.address)
+            put("type", type)
+            put("timestamp", fix.time)
+        }
+        val payload = body().put("code", 1).put("data", body())
+        android.util.Log.i(
+            "OaWebView",
+            "location: 回传 lat=" + fix.latitude + " lng=" + fix.longitude +
+                " acc=" + fix.accuracy + " addr=" + fix.address,
+        )
+        runOnUiThread {
+            runCatching {
+                web.evaluateJavascript("window.__lhLocDeliver && window.__lhLocDeliver($payload);", null)
+            }
+        }
+    }
+
+    /** 取点失败 / 权限被拒：回 `code=0`，别让网页挂在「正在获取位置」。 */
+    private fun deliverLocationFailure(message: String) {
+        val web = webView ?: return
+        val payload = org.json.JSONObject().put("code", 0).put("msg", message)
+        runOnUiThread {
+            runCatching {
+                web.evaluateJavascript("window.__lhLocDeliver && window.__lhLocDeliver($payload);", null)
+            }
+        }
     }
 
     /** 把「用户取消 / 没扫到」回给网页那个挂起的 Promise。 */
@@ -1061,6 +1307,27 @@ IconButton(onClick = { finishNow() }) {
             }
             return
         }
+        // 第一百零三轮：网页定位的权限回执（原生桥与 H5 geolocation 共用这个请求码）
+        if (requestCode == REQUEST_WEB_LOCATION) {
+            val granted = grantResults.isNotEmpty() &&
+                grantResults.any { it == PackageManager.PERMISSION_GRANTED }
+            android.util.Log.i("OaWebView", "location: 权限结果 granted=" + granted)
+            pendingGeoCallback?.let { (origin, cb) ->
+                pendingGeoCallback = null
+                runCatching { cb.invoke(origin, granted, false) }
+            }
+            val pending = pendingLocType
+            pendingLocType = null
+            if (pending != null) {
+                if (granted) {
+                    fetchAndDeliverLocation(pending)
+                } else {
+                    toast("需要定位权限才能签到，请在系统设置里允许「蓝航」使用位置信息")
+                    deliverLocationFailure("定位权限被拒绝")
+                }
+            }
+            return
+        }
         if (requestCode != REQUEST_MEDIA_PERMISSION) return
         val request = pendingMediaRequest ?: return
         pendingMediaRequest = null
@@ -1139,6 +1406,9 @@ IconButton(onClick = { finishNow() }) {
         if (host.endsWith("jxmediacenter.com")) {
             scanHostWebView = view
             view.addJavascriptInterface(ScanBridge(this), "LhScan")
+            // 第一百零三轮：定位签到。callOpenLocation 是青新闻原生注入的桥，
+            // WebView 里没有，这里补一个同名实现（详见 LOCATION_BRIDGE_JS）。
+            view.addJavascriptInterface(LocationBridge(this), "LhLoc")
         }
 
         // 第八十二轮：一卡通充值要微信 JSAPI 桥，WebView 里没有 —— 桥缺失时由页面回调到这里，
@@ -1326,21 +1596,39 @@ IconButton(onClick = { finishNow() }) {
             }
 
             /**
-             * 网页要定位权限时的回调。默认实现同样是「不回调 = 一直等待」，
+             * 网页要定位权限时的回调。默认实现是「不回调 = 一直等待」，
              * 赣青二课的地图打卡与定位签到会卡在「正在获取位置」。
-             * 本应用已经持有精确/粗略定位权限（私信发位置用到），所以直接放行，
-             * 是否真正出位置由网页自身的定位精度决定。
+             *
+             * 第一百零三轮修正：以前这里不看系统权限就直接 `granted=true`。
+             * 本应用的定位权限从来没有在运行时申请过（清单里只有声明），权限没给时
+             * WebView 底层一样拿不到坐标 —— 网页照样停在「正在获取位置」。
+             * 现在有权限才放行；没有就先申请，结果回来再回调（同一个请求码里一并处理）。
              */
             override fun onGeolocationPermissionsShowPrompt(
                 origin: String?,
                 callback: GeolocationPermissions.Callback?,
             ) {
                 if (callback == null) return
-                val granted = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
-                    PackageManager.PERMISSION_GRANTED ||
-                    checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) ==
-                    PackageManager.PERMISSION_GRANTED
-                callback.invoke(origin, granted, false)
+                if (WebLocation.hasPermission(this@OaWebViewActivity)) {
+                    callback.invoke(origin, true, false)
+                    return
+                }
+                android.util.Log.i("OaWebView", "geolocation: 权限未授予，先申请 origin=" + origin)
+                pendingGeoCallback?.let { (o, cb) -> runCatching { cb.invoke(o, false, false) } }
+                pendingGeoCallback = origin to callback
+                runCatching {
+                    requestPermissions(
+                        arrayOf(
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION,
+                        ),
+                        REQUEST_WEB_LOCATION,
+                    )
+                }.onFailure {
+                    android.util.Log.w("OaWebView", "geolocation: 权限申请发起失败", it)
+                    pendingGeoCallback = null
+                    runCatching { callback.invoke(origin, false, false) }
+                }
             }
         }
 
@@ -1388,6 +1676,8 @@ IconButton(onClick = { finishNow() }) {
                 // 于是「页面自己跳回原页」时再也没有人把用户放出去（缴电费就是这么卡住的）。
                 restoringHistory = false
                 loading = true
+                // 新一次导航：清掉上一次的失败标记（失败回调会在本次 onPageStarted 之后到）
+                loadFailed = false
             }
 
             override fun onPageFinished(v: WebView, url: String) {
@@ -1415,6 +1705,9 @@ IconButton(onClick = { finishNow() }) {
                     if (loginHost.isNotEmpty() && !loginHost.endsWith("nchu.edu.cn")) {
                         WebLoginStore.save(this@OaWebViewActivity, loginHost)
                     }
+                    // 失败的导航也会走到这里（错误页正文为空/极短）：以主框架失败为准，
+                    // 不能被下面的白板判定把提示卡又收回去，否则就是一张没有任何出路的白屏。
+                    if (loadFailed) pageTrouble = true
                     android.util.Log.i(
                         "OaWebView",
                         "finished url=" + hideQuery(url) + " bits=" + bits + " bodyH=" + height +
@@ -1425,6 +1718,8 @@ IconButton(onClick = { finishNow() }) {
                     // 换掉它，用户点右上角扫码才会有反应（细节见 SCAN_BRIDGE_JS）。
                     if (url.contains("jxmediacenter.com")) {
                         v.evaluateJavascript(SCAN_BRIDGE_JS) { }
+                        // 第一百零三轮：定位签到桥（callOpenLocation / CP2.getLocation / uni.getLocation）
+                        v.evaluateJavascript(LOCATION_BRIDGE_JS) { }
                         // 临时诊断（「我的活动」白屏定位用，验完删）
                         v.evaluateJavascript(GQHW_COMPAT_JS) { }
                     }
@@ -1461,6 +1756,8 @@ IconButton(onClick = { finishNow() }) {
                     }
                 }
                 android.util.Log.w("OaWebView", "主框架加载失败 code=" + error.errorCode)
+                // 记下来：随后的 onPageFinished 是错误页，不能让它把提示卡收掉
+                loadFailed = true
                 pageTrouble = true
             }
 

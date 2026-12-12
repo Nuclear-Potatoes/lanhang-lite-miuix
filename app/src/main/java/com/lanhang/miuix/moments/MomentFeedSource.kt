@@ -1,5 +1,6 @@
 package com.lanhang.miuix.moments
 
+import com.lanhang.miuix.BuildConfig
 import com.lanhang.miuix.net.MomentsApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -23,6 +24,11 @@ object MomentFeedSource {
         fromFeedId: String?,
         size: Int = MomentsApi.PAGE_SIZE,
     ): List<MomentItem> = withContext(Dispatchers.IO) {
+        // 演示版：直接给本地测试帖子，不请求 /timeline 与 /feed/batch
+        if (BuildConfig.DEMO) {
+            return@withContext com.lanhang.miuix.demo.DemoData.feedPage(userId, fromFeedId)
+                .map { MomentItem(it) }
+        }
         val ids = if (userId.isNullOrEmpty()) {
             MomentsApi.getTimeLine(fromFeedId, size)
         } else {
@@ -61,6 +67,8 @@ object MomentActions {
     /** 返回操作后的点赞状态 */
     suspend fun toggleLike(item: MomentItem): Boolean = withContext(Dispatchers.IO) {
         val feedId = item.feed.feed_id
+        // 演示版：只在本地翻转，不发点赞请求
+        if (BuildConfig.DEMO) return@withContext !item.likedByMe
         if (feedId.isNullOrEmpty()) {
             item.likedByMe
         } else if (item.likedByMe) {
@@ -74,18 +82,30 @@ object MomentActions {
 
     suspend fun comment(item: MomentItem, replyTo: String?, text: String) {
         val feedId = item.feed.feed_id
+        // 演示版：只在本机追加一条评论
+        if (BuildConfig.DEMO) {
+            if (!feedId.isNullOrEmpty()) item.comments.add(MomentsApi.localComment(feedId, text))
+            return
+        }
         if (!feedId.isNullOrEmpty()) MomentsApi.postComment(feedId, text, replyTo)
     }
 
     suspend fun deleteComment(item: MomentItem, comment: CommentEntry) {
         val feedId = item.feed.feed_id
         val commentId = comment.comment_id
+        // 演示版：只从本机列表移除
+        if (BuildConfig.DEMO) {
+            item.comments.removeIf { it.comment_id == commentId }
+            return
+        }
         if (!feedId.isNullOrEmpty() && !commentId.isNullOrEmpty()) {
             MomentsApi.deleteComment(feedId, commentId)
         }
     }
 
     suspend fun deleteFeed(item: MomentItem) {
+        // 演示版：由调用方从列表里移除，不发删除请求
+        if (BuildConfig.DEMO) return
         val feedId = item.feed.feed_id
         if (!feedId.isNullOrEmpty()) MomentsApi.deleteFeed(feedId)
     }

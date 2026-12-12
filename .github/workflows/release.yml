@@ -38,7 +38,7 @@ jobs:
         id: vars
         run: |
           set -euo pipefail
-          VERSION_NAME=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts | head -n1)
+          VERSION_NAME=$(sed -n 's/.*val appVersionName = "\(.*\)".*/\1/p' app/build.gradle.kts | head -n1)
           VERSION_CODE=$(sed -n 's/.*versionCode = \([0-9]*\).*/\1/p' app/build.gradle.kts | head -n1)
           TAG="${{ inputs.tag }}"
           if [ -z "$TAG" ]; then
@@ -51,7 +51,8 @@ jobs:
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
           echo "code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
-          echo "apk=lanhang-miuix-${VERSION_NAME}.apk" >> "$GITHUB_OUTPUT"
+          echo "apk=lanhang-miuix-${VERSION_NAME}-plain.apk" >> "$GITHUB_OUTPUT"
+          echo "apk_demo=lanhang-miuix-${VERSION_NAME}-demo.apk" >> "$GITHUB_OUTPUT"
           echo "版本 ${VERSION_NAME}（${VERSION_CODE}），标签 ${TAG}"
 
       # 有 ANDROID_KEYSTORE_BASE64 等 Secrets 就用正式签名；没有就用仓库里的 ci/debug.keystore。
@@ -86,11 +87,11 @@ jobs:
             echo "key_password=${KEY_PASS}"
           } >> "$GITHUB_OUTPUT"
 
-      - name: 构建 release APK
+      - name: 构建 release APK（保守版 + 演示版）
         run: |
           set -euo pipefail
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon --console=plain \
+          ./gradlew assemblePlainRelease assembleDemoRelease --no-daemon --console=plain \
             -PlanhangReleaseStoreFile="${{ steps.sign.outputs.store }}" \
             -PlanhangReleaseStorePassword="${{ steps.sign.outputs.store_password }}" \
             -PlanhangReleaseKeyAlias="${{ steps.sign.outputs.alias }}" \
@@ -99,11 +100,14 @@ jobs:
       - name: 收集产物
         run: |
           set -euo pipefail
-          SRC=app/build/outputs/apk/release/app-release.apk
+          SRC="app/build/outputs/apk/plain/release/lanhang-miuix-${{ steps.vars.outputs.name }}-plain.apk"
           test -f "$SRC"
           cp "$SRC" "${{ steps.vars.outputs.apk }}"
-          sha256sum "${{ steps.vars.outputs.apk }}" > SHA256SUMS.txt
-          ls -lh "${{ steps.vars.outputs.apk }}"
+          SRC_DEMO="app/build/outputs/apk/demo/release/lanhang-miuix-${{ steps.vars.outputs.name }}-demo.apk"
+          test -f "$SRC_DEMO"
+          cp "$SRC_DEMO" "${{ steps.vars.outputs.apk_demo }}"
+          sha256sum "${{ steps.vars.outputs.apk }}" "${{ steps.vars.outputs.apk_demo }}" > SHA256SUMS.txt
+          ls -lh "${{ steps.vars.outputs.apk }}" "${{ steps.vars.outputs.apk_demo }}"
           cat SHA256SUMS.txt
 
       - name: 写发行说明
@@ -124,7 +128,9 @@ jobs:
             echo "- versionName：\`${{ steps.vars.outputs.name }}\`"
             echo "- versionCode：\`${{ steps.vars.outputs.code }}\`"
             echo "- 构建提交：\`${GITHUB_SHA::7}\` @ $(date -u '+%Y-%m-%d %H:%M UTC')"
-            echo "- 文件：\`${{ steps.vars.outputs.apk }}\`（校验值见 SHA256SUMS.txt）"
+            echo "- 保守版：\`${{ steps.vars.outputs.apk }}\`（不含私信，可覆盖历史版本升级）"
+            echo "- 演示版：\`${{ steps.vars.outputs.apk_demo }}\`（本地演示数据，可与保守版同机共存）"
+            echo "- 校验值见 SHA256SUMS.txt"
             echo
             echo "### 安装"
             echo
@@ -141,12 +147,13 @@ jobs:
           set -euo pipefail
           TAG="${{ steps.vars.outputs.tag }}"
           APK="${{ steps.vars.outputs.apk }}"
+          APK_DEMO="${{ steps.vars.outputs.apk_demo }}"
           TITLE="蓝航 Lite · Miuix 改版 ${{ steps.vars.outputs.name }}"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APK" SHA256SUMS.txt --clobber
+            gh release upload "$TAG" "$APK" "$APK_DEMO" SHA256SUMS.txt --clobber
             gh release edit "$TAG" --title "$TITLE" --notes-file notes.md
           else
-            gh release create "$TAG" "$APK" SHA256SUMS.txt \
+            gh release create "$TAG" "$APK" "$APK_DEMO" SHA256SUMS.txt \
               --title "$TITLE" --notes-file notes.md --target "$GITHUB_SHA"
           fi
           gh release view "$TAG" --json url,assets --jq '.url, (.assets[].name)'

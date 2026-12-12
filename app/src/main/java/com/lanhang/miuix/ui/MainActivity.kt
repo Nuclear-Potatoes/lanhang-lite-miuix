@@ -19,7 +19,7 @@ import androidx.lifecycle.lifecycleScope
 import com.lanhang.miuix.R
 import com.lanhang.miuix.databinding.ActivityMainBinding
 import com.lanhang.miuix.work.WorkFragment
-import com.lanhang.miuix.im.ImNotify
+import com.lanhang.miuix.im.ImSupport
 import com.lanhang.miuix.moments.MomentsFragment
 import com.lanhang.miuix.net.MiniappApi
 import com.lanhang.miuix.schedule.ScheduleFragment
@@ -250,12 +250,9 @@ class MainActivity : AppCompatActivity() {
             intent.removeExtra(EXTRA_OPEN_SCHEDULE)
             pendingTab = ShellState.TAB_SCHEDULE
         }
-        val peer = intent.getStringExtra(ImNotify.EXTRA_IM_PEER).orEmpty()
-        if (peer.isNotBlank()) {
-            val title = intent.getStringExtra(ImNotify.EXTRA_IM_TITLE).orEmpty()
-            openDirectChat(peer, title)
-            intent.removeExtra(ImNotify.EXTRA_IM_PEER)
-            intent.removeExtra(ImNotify.EXTRA_IM_TITLE)
+        // 私信通知深链：导航与 extra 清理由 ImSupport（self）完成，保守版恒为 false
+        if (ImSupport.handleIntent(this, intent)) {
+            // 已打开对应会话
         }
     }
 
@@ -291,21 +288,18 @@ class MainActivity : AppCompatActivity() {
         applyTitle(shell.tab)
     }
 
-    /** 前台标记：App 在前台且正看着这个会话时不弹通知（见 ImNotify / ImRepository.notifyIncoming） */
+    /** 前台标记：App 在前台且正看着这个会话时不弹通知（实现见 ImSupport） */
     override fun onResume() {
         super.onResume()
         applyPendingTab()
-        ImNotify.appForeground = true
-        ImNotify.ensureChannel(this)
         // 2026-11-15 第八十三轮：回到前台就恢复私信心跳（并在必要时补一次刷新/重连），
         // 后台期间心跳是停的 —— 靠融云自己的长连接与推送，不额外耗电。
-        com.lanhang.miuix.im.ImRepository.setForeground(true)
+        ImSupport.onForeground()
     }
 
     override fun onPause() {
         super.onPause()
-        ImNotify.appForeground = false
-        com.lanhang.miuix.im.ImRepository.setForeground(false)
+        ImSupport.onBackground()
     }
 
     /**
@@ -313,8 +307,11 @@ class MainActivity : AppCompatActivity() {
      * 拒绝也只是没有通知，聊天本身不受影响。
      */
     fun ensureNotifyPermission() {
-        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return
-        if (ImNotify.hasPermission(this)) return
+        ImSupport.ensureNotifyPermission(this)
+    }
+
+    /** 实际弹出系统通知权限框；由 ImSupport（self）在需要时调用 */
+    fun requestNotifyPermission() {
         runCatching { notifyPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
     }
 
@@ -704,8 +701,8 @@ class MainActivity : AppCompatActivity() {
         Session.clear()
         com.lanhang.miuix.net.ApiClient.clearCookies()
         com.lanhang.miuix.net.MomentsApi.logout()
-        // 第九十二轮：好友申请台账也按账号隔离，换账号不能带着上一个人的「申请中/已添加」
-        com.lanhang.miuix.im.FriendStore.clear()
+        // 第九十二轮：好友申请台账 / 私信连接与通知按账号隔离（保守版为空实现）
+        ImSupport.onLogout()
         cacheDir.deleteRecursively()
         com.lanhang.miuix.widget.ScheduleWidgetUpdater.updateAll(applicationContext)
         startActivity(android.content.Intent(this, LoginActivity::class.java))

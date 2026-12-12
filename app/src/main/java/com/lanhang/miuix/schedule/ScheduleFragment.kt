@@ -894,6 +894,14 @@ class ScheduleFragment : Fragment() {
                 weekData[actualCurrentWeek] = it
             }
             renderAll()
+            // 有缓存直接进页面：后台补齐提醒窗口所需的下一周（缺失才拉），再重排
+            viewLifecycleOwner.lifecycleScope.launch {
+                val lastWeek = minOf(actualCurrentWeek + 1, maxWeek)
+                for (w in actualCurrentWeek..lastWeek) {
+                    withContext(Dispatchers.IO) { ScheduleRepository.ensureWeekCached(w) }
+                }
+                context?.let { ClassReminder.rearm(it) }
+            }
         } else {
             progress.visibility = View.VISIBLE
             // 还没有缓存：这一趟刷新已经在对网络了，把节流时间占上，
@@ -976,6 +984,14 @@ class ScheduleFragment : Fragment() {
                 }
                 updateWeekPill()
                 renderAll()
+                // 上课提醒窗口是「今天起 7 天」，跨周那一段只认 schedule_w{N}.json。
+                // 把本周和下一周补齐（缺哪周拉哪周），再重排一次闹钟 ——
+                // 否则新拿到的课表要等到下次冷启动或次日 00:05 才进入提醒计划。
+                val lastWeek = minOf(actualCurrentWeek + 1, maxWeek)
+                for (w in actualCurrentWeek..lastWeek) {
+                    withContext(Dispatchers.IO) { ScheduleRepository.ensureWeekCached(w) }
+                }
+                ClassReminder.rearm(requireContext())
             } catch (e: Exception) {
                 // 自动刷新的失败一律静默：用户没点任何东西，不该被一条 Toast 追着；
                 // 页面下方已经有「暂无数据」的提示兜底。
@@ -1108,6 +1124,8 @@ class ScheduleFragment : Fragment() {
                 val resp = withContext(Dispatchers.IO) { ScheduleRepository.refresh(week) }
                 resp.data?.let { weekData[week] = it }
                 if (currentWeek == week) renderAll()
+                // 补拉到的这一周可能正是提醒窗口要用的（当前周 / 下一周），立刻对一次账
+                context?.let { ClassReminder.rearm(it) }
             } catch (_: Exception) {
             }
         }

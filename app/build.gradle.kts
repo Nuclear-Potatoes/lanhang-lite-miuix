@@ -1,3 +1,5 @@
+import com.android.build.api.variant.impl.VariantOutputImpl
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -15,6 +17,9 @@ val hasReleaseSigning = listOf(
     releaseKeyPassword
 ).all { it.isPresent }
 
+/** 两个变体共用同一版本号；APK 文件名与输出目录里的 versionName 都从它取 */
+val appVersionName = "1.2.0"
+
 android {
     namespace = "com.lanhang.miuix"
     compileSdk = 37
@@ -24,7 +29,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 85
-        versionName = "1.2.0"
+        versionName = appVersionName
         // 私信引入的融云 SDK 每个 ABI 都带一份 ~9MB 的 libRongIMLib.so；x86（32 位模拟器）
         // 没有真实设备，去掉省 9MB。arm64 + armeabi-v7a 覆盖真机，x86_64 覆盖模拟器。
         ndk {
@@ -32,6 +37,24 @@ android {
         }
     }
 
+    // 两版本（公开仓库 2026-12-13 起只保留这两个）：
+    //   plain = 保守版，不含任何融云 / 私信内容，保留工作圈与工作圈互动消息
+    //   demo  = 演示版，独立包名、无需登录、全部数据走本地测试数据，不连云端
+    // 含私信的自用版（self）不再随公开仓库分发，源码与 AAR 均不在此仓库。
+    // plain 包名与应用名与历史版本一致 → 可直接覆盖升级；demo 用独立 applicationId 可共存。
+    flavorDimensions += "edition"
+    productFlavors {
+        create("plain") {
+            dimension = "edition"
+            buildConfigField("boolean", "DEMO", "false")
+        }
+        create("demo") {
+            dimension = "edition"
+            applicationId = "com.lanhang.miuix.demo"
+            resValue("string", "app_name", "蓝航Lite 演示版")
+            buildConfigField("boolean", "DEMO", "true")
+        }
+    }
 
     buildTypes {
         release {
@@ -65,6 +88,22 @@ android {
     buildFeatures {
         viewBinding = true
         compose = true
+        // 演示版靠 BuildConfig.DEMO 在运行期分叉数据源
+        buildConfig = true
+    }
+}
+
+// APK 文件名：lanhang-miuix-<versionName>-<flavorName>.apk
+// 说明：AGP 8.13.2 的公共 VariantOutput 接口还没有 outputFileName，只能取
+// VariantOutputImpl（AGP 官方示例里同样这么写）。versionName 取不到时回落到 appVersionName。
+androidComponents {
+    onVariants { variant ->
+        variant.outputs.forEach { output ->
+            val versionName = output.versionName.orNull ?: appVersionName
+            (output as? VariantOutputImpl)?.outputFileName?.set(
+                "lanhang-miuix-$versionName-${variant.flavorName}.apk"
+            )
+        }
     }
 }
 
@@ -113,22 +152,6 @@ dependencies {
     implementation("top.yukonga.miuix.kmp:miuix-icons:0.9.1")
     // 身份码页要用 QR + 条码：zxing core 只做纯算法（无 Android UI 依赖，约 500KB）
     implementation("com.google.zxing:core:3.5.3")
-    // 私信：融云 IMLib（用户 2026-10-26 同意接入）。只用 im_lib 的收发能力，
-    // 界面全部自绘 Miuix，不用 IMKit 那套 Activity；聊天室/位置/讨论组/客服/公众号
-    // 这几个子模块本项目用不到，排除掉免得白占体积。
-    // 版本必须是学校私有云那一代：官方客户端（蓝航 1.0.14）内置的是 IMLib **2.9.19**
-    // （反编译 BuildVar.SDK_VERSION），5.21.4 连学校 navi 服务器会被判 token 无效
-    // （实测 RC_CONN_TOKEN_INCORRECT）。2.9.24 是 Maven 上同一代的最后一版，AAR 自带全部 so。
-    // 用本地打过补丁的 AAR（不走 maven）：
-    //  ① 版本必须是学校私有云那一代 —— 官方客户端（蓝航 1.0.14）内置 IMLib **2.9.19**
-    //     （反编译 BuildVar.SDK_VERSION），5.x/4.x 连学校 navi 服务器会被判 token 无效；
-    //  ② 2.9 的 io.rong.common.WakeLockUtils.startNextHeartbeat 用 flags=0 建 PendingIntent，
-    //     targetSdk 31+ 必抛异常，而它就挂在「连接成功」回调里 → :ipc 进程一连上就崩。
-    //     补丁把该方法改成空实现（它只是 AlarmManager 心跳兜底，本项目不接推送）。
-    //  ③ 走本地 AAR 还顺手避开了它 POM 里 com.android.support:support-compat:26.1.0
-    //     和 androidx.core 重名（Duplicate class）的问题。
-    implementation(files("libs/im_lib-2.9.24-patched.aar"))
-    // 2026-10-26 第二轮：小米推送（MiPush）已放弃（用户要求改用普通通知），
-    // 不再依赖 com.xiaomi.mipush.sdk:mipush，清单里也没有它的组件。
-    // 现在的做法见 im/ImNotify.kt：App 在后台时用系统通知（NotificationChannel + NotificationCompat）提示新私信。
+    // 公开仓库不包含融云 SDK 与任何私信代码，也没有 self 变体。
+    // 含私信的自用版只在本地构建，不对外分发。
 }

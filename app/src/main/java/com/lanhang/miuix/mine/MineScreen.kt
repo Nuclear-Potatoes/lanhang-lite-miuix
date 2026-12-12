@@ -40,8 +40,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lanhang.miuix.R
-import com.lanhang.miuix.im.ImChatScreen
-import com.lanhang.miuix.im.ImConversationsScreen
+import com.lanhang.miuix.im.ImSupport
 import com.lanhang.miuix.moments.CommentEntry
 import com.lanhang.miuix.moments.MomentItem
 import com.lanhang.miuix.moments.MomentsScreen
@@ -357,7 +356,7 @@ fun MineScreen(
             // 设置 → 通知（第六十三轮第 4 条）：与其它二级页同构，整页交给 NotifySettingsScreen。
             // 列表滚动位置走 pageLists，返回再进来仍停在原处。
             MinePage.NOTIFY_SETTINGS -> Box(pageModifier) {
-                com.lanhang.miuix.im.NotifySettingsScreen(
+                ImSupport.NotifySettings(
                     modifier = Modifier.fillMaxSize(),
                     listState = pageLists.of(MinePage.NOTIFY_SETTINGS),
                 )
@@ -424,7 +423,7 @@ fun MineScreen(
 
             // 通讯录：组织架构树 → 部门 → 成员资料卡（数据走主 API，页面自己取数）
             MinePage.CONTACTS -> Box(pageModifier) {
-                ContactsScreen(
+                ImSupport.Contacts(
                     modifier = Modifier.fillMaxSize(),
                     state = contactsState,
                     onOpenProfile = onOpenOtherProfile,
@@ -456,14 +455,12 @@ fun MineScreen(
                 )
             }
 
-            // 私信：融云单聊 / 群聊的会话列表（数据来自 ImRepository，界面全是 Miuix）
+            // 私信：单聊 / 群聊的会话列表（自用版实现，界面全是 Miuix）
             MinePage.IM -> Box(pageModifier) {
-                ImConversationsScreen(
+                ImSupport.Conversations(
                     modifier = Modifier.fillMaxSize(),
                     listState = pageLists.of(MinePage.IM),
-                    onOpenChat = { conversation ->
-                        onOpenImChat(conversation.peerId, conversation.title)
-                    },
+                    onOpenChat = { peerId, title -> onOpenImChat(peerId, title) },
                     onOpenProfile = onOpenOtherProfile,
                     // 第六十三轮第 3 条：会话列表顶部的「新的朋友」入口
                     onOpenFriendRequests = onOpenFriendRequests,
@@ -472,7 +469,7 @@ fun MineScreen(
 
             // 私信 → 新的朋友：好友申请列表（第六十三轮第 3 条）
             MinePage.FRIEND_REQUESTS -> Box(pageModifier) {
-                com.lanhang.miuix.im.FriendRequestsScreen(
+                ImSupport.FriendRequests(
                     modifier = Modifier.fillMaxSize(),
                     listState = pageLists.of(MinePage.FRIEND_REQUESTS),
                 )
@@ -480,7 +477,7 @@ fun MineScreen(
 
             // 私信：和某个人的聊天页（点头像/姓名进主页：别人 → 他人主页，自己 → 我的主页）
             MinePage.IM_CHAT -> Box(pageModifier) {
-                ImChatScreen(
+                ImSupport.Chat(
                     peerId = state.imPeerId,
                     peerName = state.imPeerName,
                     modifier = Modifier.fillMaxSize(),
@@ -679,14 +676,17 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mineRootItems(
 
     item("contactsMessages") {
         Card(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-            MineRow(
-                icon = LanhangIcons.Contacts,
-                tint = accentColor(Color(0xFF3F8CE8)),
-                title = stringResource(R.string.mine_contacts),
-                summary = stringResource(R.string.mine_contacts_summary),
-                onClick = onOpenContacts,
-            )
-            HorizontalDivider(modifier = Modifier.padding(start = 62.dp, end = 16.dp))
+            // 通讯录 / 私信只在自用版与演示版可见；「消息」（工作圈互动）三个版本都保留
+            if (ImSupport.CONTACTS_ENABLED) {
+                MineRow(
+                    icon = LanhangIcons.Contacts,
+                    tint = accentColor(Color(0xFF3F8CE8)),
+                    title = stringResource(R.string.mine_contacts),
+                    summary = stringResource(R.string.mine_contacts_summary),
+                    onClick = onOpenContacts,
+                )
+                HorizontalDivider(modifier = Modifier.padding(start = 62.dp, end = 16.dp))
+            }
             MineRow(
                 icon = LanhangIcons.Message,
                 tint = accentColor(Color(0xFFE2564F)),
@@ -695,14 +695,16 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mineRootItems(
                 badge = state.unreadCount,
                 onClick = onOpenMessages,
             )
-            HorizontalDivider(modifier = Modifier.padding(start = 62.dp, end = 16.dp))
-            MineRow(
-                icon = LanhangIcons.Bolt,
-                tint = accentColor(Color(0xFF3E9C63)),
-                title = stringResource(R.string.mine_im),
-                summary = stringResource(R.string.mine_im_summary),
-                onClick = onOpenIm,
-            )
+            if (ImSupport.ENABLED) {
+                HorizontalDivider(modifier = Modifier.padding(start = 62.dp, end = 16.dp))
+                MineRow(
+                    icon = LanhangIcons.Bolt,
+                    tint = accentColor(Color(0xFF3E9C63)),
+                    title = stringResource(R.string.mine_im),
+                    summary = stringResource(R.string.mine_im_summary),
+                    onClick = onOpenIm,
+                )
+            }
         }
     }
 
@@ -869,16 +871,18 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsDirectoryItem
                 ),
                 onClick = onOpenClassReminder,
             )
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
             // 通知（第六十三轮第 4 条）：和「上课提醒」同属「通用」这一组，
-            // 两者都是「这台设备上要不要响、什么时候响」的问题。
-            SettingRow(
-                title = stringResource(R.string.notify_settings_title),
-                summary = com.lanhang.miuix.im.NotifySettingsStore.summary(
-                    androidx.compose.ui.platform.LocalContext.current,
-                ),
-                onClick = onOpenNotifySettings,
-            )
+            // 两者都是「这台设备上要不要响、什么时候响」的问题。保守版没有私信通知，隐藏入口。
+            if (ImSupport.ENABLED) {
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                SettingRow(
+                    title = stringResource(R.string.notify_settings_title),
+                    summary = ImSupport.notifySummary(
+                        androidx.compose.ui.platform.LocalContext.current,
+                    ),
+                    onClick = onOpenNotifySettings,
+                )
+            }
         }
     }
     item("directoryMoments") {

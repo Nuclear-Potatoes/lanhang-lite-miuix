@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import com.lanhang.miuix.BuildConfig
 import com.lanhang.miuix.R
 import com.lanhang.miuix.databinding.ActivityLoginBinding
 import com.lanhang.miuix.net.ApiClient
@@ -33,6 +34,13 @@ class LoginActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityLoginBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        // 演示版不需要登录：直接写入本地测试用户并进主界面，不展示登录表单、不请求云端
+        if (BuildConfig.DEMO) {
+            com.lanhang.miuix.demo.DemoData.seed()
+            goMain()
+            return
+        }
 
         if (Session.isLoggedIn) {
             goMain()

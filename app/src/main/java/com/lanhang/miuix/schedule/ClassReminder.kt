@@ -92,6 +92,28 @@ object ClassReminder {
     private val dateTimeFormat = DateTimeFormatter.ofPattern("M/d HH:mm")
 
     /**
+     * 是否还有至少一个能把提醒送到用户眼前的出口。
+     *
+     * 普通渠道被单独关掉时不能一刀切撤销闹钟 —— 超级岛用的是另一个渠道，可能还开着；
+     * 只有「普通渠道关 + 岛不可用/也关了」才算彻底发不出去。
+     * （这里不复用 [ClassReminderNotify.canNotify]：后者把「渠道被关」也算作不能通知，
+     * 用于设置页摘要；调度侧需要更细的判定。）
+     */
+    private fun canDeliver(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(
+                context,
+                android.Manifest.permission.POST_NOTIFICATIONS,
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            return false
+        }
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+        if (!ClassReminderNotify.channelDisabled(context)) return true
+        return ClassReminderStore.islandEnabled && ClassReminderIsland.canDeliver(context)
+    }
+
+    /**
      * 全量重排。**幂等**，可以在任意入口反复调用。
      *
      * 关闭状态 / 未登录 / 没有课表缓存 / 没有通知权限 → 一律撤销全部闹钟（不空转）。
@@ -102,7 +124,7 @@ object ClassReminder {
         val app = context.applicationContext
         val manager = app.getSystemService(AlarmManager::class.java) ?: return
         ClassReminderNotify.ensureChannel(app)
-        if (!ClassReminderStore.enabled || !Session.isLoggedIn || !ClassReminderNotify.canNotify(app)) {
+        if (!ClassReminderStore.enabled || !Session.isLoggedIn || !canDeliver(app)) {
             cancelArmed(app, manager)
             runCatching { manager.cancel(nextDayPending(app)) }
             return
@@ -502,7 +524,17 @@ object ClassReminderNotify {
             ) == android.content.pm.PackageManager.PERMISSION_GRANTED
             if (!granted) return false
         }
-        return NotificationManagerCompat.from(context).areNotificationsEnabled()
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+        // 应用级开关开着不代表能发：用户可以在系统里单独把「上课提醒」渠道关掉，
+        // 那样 notify() 不报错但系统会静默丢弃 —— 不判这一下，页面会一直显示「已开启」。
+        return !channelDisabled(context)
+    }
+
+    /** `class_reminder` 渠道被用户关闭（importance = NONE） */
+    fun channelDisabled(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return false
+        return nm.getNotificationChannel(CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE
     }
 
     fun ensureChannel(context: Context) {

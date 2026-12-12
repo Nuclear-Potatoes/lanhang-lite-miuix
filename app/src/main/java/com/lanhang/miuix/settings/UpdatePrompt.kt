@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import com.lanhang.miuix.BuildConfig
 import com.lanhang.miuix.R
 import com.lanhang.miuix.ui.miuix.showMiuixConfirm
 import com.lanhang.miuix.ui.miuix.showMiuixInfo
@@ -50,6 +51,8 @@ object UpdatePrompt {
      * 更新检查是最不重要的一件，排到首屏之后。失败/最新一律不打扰用户。
      */
     fun checkOnStartup(activity: Activity) {
+        // 演示版：不连任何外部服务（包括 GitHub 更新检查）
+        if (BuildConfig.DEMO) return
         if (startupChecked) return
         startupChecked = true
         val version = appVersion(activity)
@@ -75,6 +78,8 @@ object UpdatePrompt {
         onChecking: (Boolean) -> Unit = {},
         onHint: (String) -> Unit = {},
     ) {
+        // 演示版：不连任何外部服务（包括 GitHub 更新检查）
+        if (BuildConfig.DEMO) return
         if (inFlight) return
         inFlight = true
         onChecking(true)

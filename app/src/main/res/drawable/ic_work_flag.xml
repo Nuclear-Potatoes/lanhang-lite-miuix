@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 工作页图标：室外摊点活动申请（保卫处）。来源：https://lucide.dev/icons/flag（Lucide Static v0.468.0，ISC 许可），pathData 照抄上游几何，仅由 SVG 图元转写。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M 4 15 s 1 -1 4 -1 s 5 2 8 2 s 4 -1 4 -1 V 3 s -1 1 -4 1 s -5 -2 -8 -2 s -4 1 -4 1 z"
+        android:fillColor="#00000000"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M 4 22 L 4 15"
+        android:fillColor="#00000000"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

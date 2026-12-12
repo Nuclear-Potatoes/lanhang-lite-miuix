@@ -5,6 +5,7 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.lanhang.miuix.BuildConfig
 import com.lanhang.miuix.R
 import com.lanhang.miuix.core.ApiException
 import com.lanhang.miuix.core.TextRef
@@ -69,13 +70,15 @@ object LibrarySeatApi {
     @Volatile
     private var selfUid: String? = null
 
-    fun hasSession(): Boolean = ApiClient.allCookies().keys.any { it.contains("lib-zw") }
+    fun hasSession(): Boolean =
+        BuildConfig.DEMO || ApiClient.allCookies().keys.any { it.contains("lib-zw") }
 
     /**
      * 用蓝航统一身份登录座位系统。已有会话时直接返回 true。
      * 失败返回 false（不抛），调用方决定文案。
      */
     fun ensureLogin(deviceId: String, force: Boolean = false): Boolean {
+        if (BuildConfig.DEMO) return true
         if (!force && hasSession()) return true
         if (force) ApiClient.clearCookiesMatching("lib-zw")
         val token = runCatching { RceApi.getLdapToken() }.getOrNull()?.takeIf { it.isNotBlank() }
@@ -106,6 +109,7 @@ object LibrarySeatApi {
 
     /** 空间列表；接口异常时退回 [FALLBACK_ROOMS] */
     fun rooms(): List<SeatRoom> {
+        if (BuildConfig.DEMO) return DemoLibrary.rooms()
         val root = runCatching { call("/Space/Category/list") }.getOrNull() ?: return FALLBACK_ROOMS
         val items = mutableListOf<JsonObject>()
         collect(root, SEAT_LIST_TYPE, items)
@@ -119,6 +123,7 @@ object LibrarySeatApi {
 
     /** 选座表单页：默认时间 + 规则（`range`） */
     fun form(room: SeatRoom): SeatForm {
+        if (BuildConfig.DEMO) return DemoLibrary.form()
         val root = call(
             "/Seat/Index/searchSeats?space_category%5Bcategory_id%5D=$CATEGORY_ID" +
                 "&space_category%5Bcontent_id%5D=${room.contentId}"
@@ -150,6 +155,7 @@ object LibrarySeatApi {
      * 时段列表怎么算见 [SeatRules.startHours]。
      */
     fun search(room: SeatRoom, beginEpoch: Long, durationSec: Int): SeatSearchResult {
+        if (BuildConfig.DEMO) return DemoLibrary.search(room)
         val body = FormBody.Builder()
             .add("beginTime", beginEpoch.toString())
             .add("duration", durationSec.toString())
@@ -234,45 +240,76 @@ object LibrarySeatApi {
      * 不需要走 `lockSeats` 的 15 分钟锁座那套多人流程。
      */
     fun book(seatId: String, beginEpoch: Long, durationSec: Int): SeatBookResult {
+        if (BuildConfig.DEMO) return DemoLibrary.book(seatId, beginEpoch, durationSec)
         val uid = selfUid ?: throw ApiException(-1, TextRef.Res(R.string.error_library_uid))
+        // 第一百零四轮：先留一份「下单前已存在的待签到订单」。
+        // 服务端有时建了单却回 CODE != ok / result != success；光拿开始时间去硬对，
+        // 又可能因为服务端取整或时区差几秒对不上。比对「多出来的那一条」最可靠。
+        val pendingBefore = runCatching { pendingBookingIds() }.getOrNull()
         val body = FormBody.Builder()
             .add("beginTime", beginEpoch.toString())
             .add("duration", durationSec.toString())
             .add("seats[0]", seatId)
             .add("seatBookers[0]", uid)
             .build()
-        // 第七十六轮：服务端有时**其实已经建单**，却回一个 CODE != ok 或者
-        // `result != "success"` 的响应。用户看到「预约失败」，回头去「我的预约」里
-        // 却实实在在有一条记录 —— 用户报的「成功预约后也会提示预约失败」就是这个。
-        // 两条失败路径上都补一次回查：只要这段时段已经有一条待签到的订单，就按成功算。
         val root = try {
             call("/Seat/Index/bookSeats", body)
         } catch (e: ApiException) {
-            confirmedBookingId(beginEpoch)?.let { return SeatBookResult(it, null) }
+            Log.w(TAG, "bookSeats 回失败：" + e.message + "，开始回查是否其实已建单")
+            confirmBooking(beginEpoch, pendingBefore)?.let { return SeatBookResult(it, null) }
             throw e
         }
         val data = root.obj("data")
-        if (data == null || data.str("result") != "success") {
-            confirmedBookingId(beginEpoch)?.let { return SeatBookResult(it, data?.str("msg")) }
+        val result = data?.str("result").orEmpty()
+        val bookingId = data?.str("bookingId").orEmpty()
+        // 成功判据放宽：result 的布尔式/大写写法都算，或者干脆已经给了 bookingId
+        val success = result.equals("success", true) || result == "1" || result == "true" ||
+            bookingId.isNotBlank()
+        if (data == null || !success) {
+            Log.w(TAG, "bookSeats 响应非成功：result=" + result + " bookingId=" + bookingId)
+            confirmBooking(beginEpoch, pendingBefore)?.let { return SeatBookResult(it, data?.str("msg")) }
             throw ApiException(-1, TextRef.Raw(data?.str("msg").orEmpty().ifBlank {
                 // 服务端没给原因时给个可读兜底
                 "预约未成功"
             }))
         }
-        return SeatBookResult(data.str("bookingId").orEmpty(), data.str("msg"))
+        return SeatBookResult(bookingId, data.str("msg"))
     }
 
+    /** 当前所有「待签到」订单的 id。下单前留底，用来判断失败响应里其实有没有建单。 */
+    private fun pendingBookingIds(): Set<String> =
+        myBookings().filter { it.isPendingSign }.map { it.id }.toSet()
+
     /**
-     * 回查：这个开始时间是不是已经有一条「待签到」的订单了。
+     * 失败响应回查：服务端建单常有几百毫秒延迟，不能只查一次。
      *
-     * 只用来把「服务端其实成功了、但响应看着像失败」判成成功，
-     * 不参与任何业务决策 —— 查不到就返回 null，让原来的错误照常抛出去。
+     * 匹配顺序：
+     * 1. 开始时间与提交值相差 ≤5 分钟的待签到订单（正常情况，容忍取整误差）；
+     * 2. 下单后**新出现**的待签到订单（时间戳完全对不上时的兜底）。
+     *
+     * 每一轮都把当时的待签到订单写进日志，真机排查时能直接看出服务端到底建没建单。
+     * 查不到就返回 null，让原来的错误照常抛出去 —— 这里不参与业务决策。
      */
-    private fun confirmedBookingId(beginEpoch: Long): String? = runCatching {
-        myBookings().firstOrNull { it.isPendingSign && it.beginAt == beginEpoch }?.id
-    }.getOrNull()
+    private fun confirmBooking(beginEpoch: Long, pendingBefore: Set<String>?): String? {
+        repeat(3) { attempt ->
+            if (attempt > 0) runCatching { Thread.sleep(600L * attempt) }
+            val list = runCatching { myBookings() }.getOrNull() ?: return@repeat
+            val pending = list.filter { it.isPendingSign }
+            Log.i(
+                TAG,
+                "book 回查#" + (attempt + 1) + " pending=" +
+                    pending.joinToString { it.id + "@" + it.beginAt + "/status=" + it.status },
+            )
+            pending.firstOrNull { kotlin.math.abs(it.beginAt - beginEpoch) <= 300 }?.let { return it.id }
+            if (pendingBefore != null) {
+                pending.firstOrNull { it.id !in pendingBefore }?.let { return it.id }
+            }
+        }
+        return null
+    }
 
     fun myBookings(): List<SeatBooking> {
+        if (BuildConfig.DEMO) return DemoLibrary.myBookings()
         val root = call("/Seat/Index/myBookingList")
         val items = mutableListOf<JsonObject>()
         collect(root, BOOKING_TYPE, items)
@@ -281,7 +318,11 @@ object LibrarySeatApi {
                 id = item.str("id") ?: return@mapNotNull null,
                 roomName = item.str("roomName").orEmpty(),
                 seatNum = item.str("seatNum").orEmpty(),
-                beginAt = item.str("time")?.toLongOrNull() ?: return@mapNotNull null,
+                // 第一百零四轮：兼容服务端偶尔下发毫秒时间戳（13 位）。按秒用时
+                // 与提交的 beginTime 相差三个数量级，回查永远匹配不上。
+                beginAt = item.str("time")?.toLongOrNull()
+                    ?.let { if (it > 100_000_000_000L) it / 1000 else it }
+                    ?: return@mapNotNull null,
                 durationSec = item.str("duration")?.toIntOrNull() ?: 0,
                 status = item.str("status")?.toIntOrNull() ?: -1,
                 limitSignAgo = item.int("limitSignAgo", 1800),
@@ -303,6 +344,7 @@ object LibrarySeatApi {
      * **每次请求都会换一个新的**——所以界面每次显示/刷新都要重新取，缓存旧码没用。
      */
     fun signCode(): String {
+        if (BuildConfig.DEMO) return DemoLibrary.signCode()
         val root = call("/Seat/Index/mySignQRCode")
         return root.str("code")?.takeIf { it.isNotBlank() }
             ?: throw ApiException(-1, TextRef.Res(R.string.error_library_payload))
@@ -321,6 +363,7 @@ object LibrarySeatApi {
      * @return true = 签到器已扫码、服务端已把订单置为已签到
      */
     fun pollCheckSign(str: String): Boolean {
+        if (BuildConfig.DEMO) return DemoLibrary.pollCheckSign()
         val deviceId = Session.deviceId(com.lanhang.miuix.schedule.AppContext.instance)
         if (!ensureLogin(deviceId)) {
             throw ApiException(-1, TextRef.Res(R.string.error_library_login))
@@ -357,6 +400,7 @@ object LibrarySeatApi {
      * Coil 默认的 ImageLoader 没有 CookieJar，直接拿 URL 去加载会失败。
      */
     fun signCodeImage(code: String): ByteArray {
+        if (BuildConfig.DEMO) return DemoLibrary.signCodeImage(code)
         val deviceId = Session.deviceId(com.lanhang.miuix.schedule.AppContext.instance)
         if (!ensureLogin(deviceId)) {
             throw ApiException(-1, TextRef.Res(R.string.error_library_login))
@@ -378,6 +422,7 @@ object LibrarySeatApi {
 
     /** 执行签到/暂离/续座/签退/取消。成功返回服务端提示（可能为空） */
     fun perform(action: SeatAction, booking: SeatBooking): String? {
+        if (BuildConfig.DEMO) return DemoLibrary.perform(action, booking)
         val body = when (action) {
             // 暂离的返回截止时间按服务端时间算，手机时钟偏了会把座位让出去
             SeatAction.STEP_OUT -> FormBody.Builder()

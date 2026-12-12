@@ -3,6 +3,9 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 校园网认证要枚举 WiFi/以太网网卡并读取其 IP（SrunApi.candidateNetworks）。
+         之前只靠依赖传递拿到该权限，这里显式声明，免得哪天依赖变化后认证静默失效。 -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- 工作圈长按保存图片：API 29 起走 MediaStore 不需要权限，28 及以下仍要写外部存储 -->
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
@@ -34,12 +37,7 @@
         android:theme="@style/Theme.LanhangLite"
         android:usesCleartextTraffic="true"
         android:enableOnBackInvokedCallback="false">
-        <!-- 私信用的融云 IMLib 2.9 的清单里 PushReceiver 没写 android:exported，
-             targetSdk 35 合并清单会直接失败；本项目不接推送，显式关掉导出属性覆盖它。 -->
-        <receiver
-            android:name="io.rong.push.rongpush.PushReceiver"
-            android:exported="false"
-            tools:node="merge" />
+        <!-- 私信用的融云 PushReceiver 覆盖声明只在自用版清单里（src/self/AndroidManifest.xml） -->
         <receiver
             android:name=".widget.ScheduleWidgetProvider"
             android:exported="true"

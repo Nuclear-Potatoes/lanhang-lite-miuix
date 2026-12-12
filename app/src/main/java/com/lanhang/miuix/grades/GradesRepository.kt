@@ -3,6 +3,7 @@ package com.lanhang.miuix.grades
 import android.content.Context
 import android.util.Log
 import com.google.gson.Gson
+import com.lanhang.miuix.BuildConfig
 import com.lanhang.miuix.R
 import com.lanhang.miuix.net.ApiClient
 import com.lanhang.miuix.net.ApiException
@@ -32,6 +33,8 @@ object GradesRepository {
     // ---- 学期列表 ----
 
     fun loadCachedSemesters(): List<GradeSemester>? {
+        // 演示版：直接给两份测试学期，不读缓存
+        if (BuildConfig.DEMO) return com.lanhang.miuix.demo.DemoData.semesters()
         if (!semestersFile.exists()) return null
         return try {
             gson.fromJson(semestersFile.readText(), XnxqListResponse::class.java)?.data
@@ -42,6 +45,8 @@ object GradesRepository {
     }
 
     suspend fun refreshSemesters(): List<GradeSemester> {
+        // 演示版不握手、不联网
+        if (BuildConfig.DEMO) return com.lanhang.miuix.demo.DemoData.semesters()
         ensureSession()
         val raw = MiniappApi.getXnxqListRaw()
         val resp = gson.fromJson(raw, XnxqListResponse::class.java)
@@ -58,6 +63,8 @@ object GradesRepository {
     // ---- 某学期成绩 ----
 
     fun loadCachedScores(term: String): List<GradeItem>? {
+        // 演示版：按学期返回本地测试成绩
+        if (BuildConfig.DEMO) return com.lanhang.miuix.demo.DemoData.scores(term)
         val f = scoresFile(term)
         if (!f.exists()) return null
         return try {
@@ -69,6 +76,8 @@ object GradesRepository {
     }
 
     suspend fun refreshScores(term: String): List<GradeItem> {
+        // 演示版不握手、不联网
+        if (BuildConfig.DEMO) return com.lanhang.miuix.demo.DemoData.scores(term)
         ensureSession()
         val raw = MiniappApi.getStudentScoreRaw(term)
         val resp = gson.fromJson(raw, ScoreResponse::class.java)

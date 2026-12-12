@@ -51,8 +51,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import coil.compose.AsyncImage
+import coil.compose.SubcomposeAsyncImage
+import coil.compose.SubcomposeAsyncImageContent
 import com.lanhang.miuix.R
+import com.lanhang.miuix.ui.ImageLoadingBox
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
@@ -361,7 +363,7 @@ private fun ImageTile(
     onPreview: () -> Unit,
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
-        AsyncImage(
+        SubcomposeAsyncImage(
             model = uri,
             contentDescription = null,
             contentScale = ContentScale.Crop,
@@ -372,6 +374,10 @@ private fun ImageTile(
                     // 长按已经交给外层做拖拽了，这里只保留单击预览
                     detectTapGestures(onTap = { onPreview() })
                 },
+            // 选图后本地解码也要时间，取图期间画同款骨架，避免格子里一片透明像图丢了
+            loading = { ImageLoadingBox(modifier = Modifier.fillMaxSize(), corner = 12.dp) },
+            error = { ImageLoadingBox(modifier = Modifier.fillMaxSize(), corner = 12.dp) },
+            success = { SubcomposeAsyncImageContent() },
         )
         if (!dragging) {
             Icon(

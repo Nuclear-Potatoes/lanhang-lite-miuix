@@ -1,19 +1,17 @@
 package com.lanhang.miuix.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.lanhang.miuix.ui.motion.shimmer
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -62,9 +60,8 @@ fun ImageLoadingBox(
     corner: Dp = 10.dp,
 ) {
     Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(corner))
-            .background(MiuixTheme.colorScheme.secondaryContainer),
+        // Nexio 式骨架：浅色块上有一道高光缓慢扫过，而不是一块死板的白
+        modifier = modifier.shimmer(MiuixTheme.colorScheme.secondaryContainer, corner),
         contentAlignment = Alignment.Center,
     ) {
         CircularProgressIndicator(modifier = Modifier.size(20.dp))

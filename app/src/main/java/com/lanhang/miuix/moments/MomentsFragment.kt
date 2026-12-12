@@ -35,8 +35,10 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.compose.ui.platform.LocalContext
+import com.lanhang.miuix.BuildConfig
 import com.lanhang.miuix.R
 import com.lanhang.miuix.net.ApiException
+import com.lanhang.miuix.im.ImSupport
 import com.lanhang.miuix.mine.UserProfilePage
 import com.lanhang.miuix.moments.UserInfoCache
 import com.lanhang.miuix.net.MomentsApi
@@ -308,9 +310,13 @@ class MomentsFragment : Fragment() {
                             // 主页退场动画里它还在组合里，只在「当前是主页」时才改顶栏
                             onTitle = { if (page == MomentPage.PROFILE) syncToolbar() },
                             onOpenProfile = { openProfile(it) },
-                            onMessage = { uid, _ ->
-                                (activity as? com.lanhang.miuix.ui.MainActivity)
-                                    ?.openDirectChat(uid)
+                            onMessage = if (ImSupport.ENABLED) {
+                                { uid, _ ->
+                                    (activity as? com.lanhang.miuix.ui.MainActivity)
+                                        ?.openDirectChat(uid)
+                                }
+                            } else {
+                                null
                             },
                             onImage = { urls, thumbs, index, rect ->
                                 ImagePreviewActivity.start(requireContext(), urls, index, rect, thumbs)
@@ -601,6 +607,12 @@ class MomentsFragment : Fragment() {
         viewLifecycleOwner.lifecycleScope.launch {
             try {
                 val page = withContext(Dispatchers.IO) {
+                    // 演示版：直接给本地测试帖子，不请求 /timeline 与 /feed/batch
+                    if (BuildConfig.DEMO) {
+                        return@withContext com.lanhang.miuix.demo.DemoData.feedPage(
+                            null, if (reset) null else fromFeedId,
+                        )
+                    }
                     val ids = MomentsApi.getTimeLine(if (reset) null else fromFeedId)
                     val feeds = MomentsApi.getFeeds(ids)
                     val userIds = feeds.flatMap { f ->
@@ -659,6 +671,13 @@ class MomentsFragment : Fragment() {
      * 幂等：已经在跑、或者已经到底且有内容，就直接返回（反复进出搜索页不会重复请求）。
      */
     private fun ensureSearchPool() {
+        // 演示版：搜索池直接取当前列表，不往前翻页
+        if (BuildConfig.DEMO) {
+            searchPool = items
+            searchPoolEnded = true
+            searchPoolLoading = false
+            return
+        }
         if (searchPoolJob?.isActive == true) return
         if (searchPoolEnded && searchPool.isNotEmpty()) return
         searchPoolLoading = true
@@ -745,6 +764,8 @@ class MomentsFragment : Fragment() {
         // 乐观更新：手指抬起来 UI 立刻变
         markLiked(!liked)
         viewLifecycleOwner.lifecycleScope.launch {
+            // 演示版：只翻转本地状态
+            if (BuildConfig.DEMO) return@launch
             try {
                 withContext(Dispatchers.IO) {
                     if (liked) MomentsApi.cancelLike(feedId) else MomentsApi.like(feedId)
@@ -765,6 +786,17 @@ class MomentsFragment : Fragment() {
         }
         if (text.length > 2000) {
             toast(AppContext.instance.getString(R.string.moments_publish_too_long))
+            return
+        }
+        // 演示版：不联网，直接在本地插入一条动态
+        if (BuildConfig.DEMO) {
+            val feed = com.lanhang.miuix.demo.DemoData.publishLocal(text)
+            items = listOf(MomentItem(feed)) + items
+            pickedImages.clear()
+            publishText = ""
+            PublishDraftStore.clear()
+            toast(AppContext.instance.getString(R.string.moments_publish_done))
+            closePublish()
             return
         }
         publishing = true
@@ -798,6 +830,13 @@ class MomentsFragment : Fragment() {
     private fun postComment(item: MomentItem, replyToUserId: String?, text: String) {
         val feedId = item.feed.feed_id ?: return
         viewLifecycleOwner.lifecycleScope.launch {
+            // 演示版：只在本机追加评论
+            if (BuildConfig.DEMO) {
+                item.comments.add(MomentsApi.localComment(feedId, text))
+                bumpLists()
+                toast(AppContext.instance.getString(R.string.moments_sent))
+                return@launch
+            }
             try {
                 val fresh = withContext(Dispatchers.IO) {
                     MomentsApi.postComment(feedId, text, replyToUserId)
@@ -823,6 +862,13 @@ class MomentsFragment : Fragment() {
         val feedId = item.feed.feed_id ?: return
         val commentId = comment.comment_id ?: return
         viewLifecycleOwner.lifecycleScope.launch {
+            // 演示版：只从本机列表移除
+            if (BuildConfig.DEMO) {
+                item.comments.removeIf { it.comment_id == commentId }
+                bumpLists()
+                toast(AppContext.instance.getString(R.string.moments_deleted))
+                return@launch
+            }
             try {
                 withContext(Dispatchers.IO) { MomentsApi.deleteComment(feedId, commentId) }
                 item.comments.removeIf { it.comment_id == commentId }
@@ -838,6 +884,13 @@ class MomentsFragment : Fragment() {
     private fun deletePost(item: MomentItem) {
         val feedId = item.feed.feed_id ?: return
         viewLifecycleOwner.lifecycleScope.launch {
+            // 演示版：只从本机列表移除
+            if (BuildConfig.DEMO) {
+                items = items.filterNot { it.feed.feed_id == feedId }
+                bumpLists()
+                toast(AppContext.instance.getString(R.string.moments_deleted))
+                return@launch
+            }
             try {
                 withContext(Dispatchers.IO) { MomentsApi.deleteFeed(feedId) }
                 items = items.filterNot { it.feed.feed_id == feedId }

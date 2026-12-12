@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.compose.ui.platform.LocalContext
+import com.lanhang.miuix.BuildConfig
 import com.lanhang.miuix.R
 import com.lanhang.miuix.ui.miuix.MiuixDialogSpec
 import com.lanhang.miuix.ui.miuix.showMiuixConfirm
@@ -46,7 +47,7 @@ import com.lanhang.miuix.moments.MomentActions
 import com.lanhang.miuix.moments.MomentFeedSource
 import com.lanhang.miuix.moments.MomentItem
 import com.lanhang.miuix.moments.UserInfoCache
-import com.lanhang.miuix.im.ImRepository
+import com.lanhang.miuix.im.ImSupport
 import com.lanhang.miuix.ui.miuix.LanhangIcons
 import com.lanhang.miuix.profile.ProfileStore
 import com.lanhang.miuix.profile.ProfileStackState
@@ -195,16 +196,16 @@ class MineFragment : Fragment() {
                     onOpenAppearance = { open(MinePage.APPEARANCE) },
             onOpenMomentsFilter = { open(MinePage.MOMENTS_FILTER) },
             onOpenClassReminder = { open(MinePage.CLASS_REMINDER) },
-            onOpenNotifySettings = { open(MinePage.NOTIFY_SETTINGS) },
+            onOpenNotifySettings = { if (ImSupport.ENABLED) open(MinePage.NOTIFY_SETTINGS) },
             onOpenAccountSecurity = { open(MinePage.ACCOUNT_SECURITY) },
             onOpenPrivacyControl = { open(MinePage.PRIVACY_CONTROL) },
                     onOpenTools = { open(MinePage.TOOLS) },
                     onOpenAbout = { open(MinePage.ABOUT) },
-            onOpenContacts = { open(MinePage.CONTACTS) },
+            onOpenContacts = { if (ImSupport.CONTACTS_ENABLED) open(MinePage.CONTACTS) },
             onOpenMessages = { open(MinePage.MESSAGES) },
-            onOpenIm = { open(MinePage.IM) },
-            onOpenImChat = { peerId, title -> openImChat(peerId, title) },
-            onOpenFriendRequests = { open(MinePage.FRIEND_REQUESTS) },
+            onOpenIm = { if (ImSupport.ENABLED) open(MinePage.IM) },
+            onOpenImChat = { peerId, title -> if (ImSupport.ENABLED) openImChat(peerId, title) },
+            onOpenFriendRequests = { if (ImSupport.ENABLED) open(MinePage.FRIEND_REQUESTS) },
             onOpenOtherProfile = { id -> openOtherProfile(id) },
             onOpenMoments = { feedId -> (activity as? MainActivity)?.openMomentsFeed(feedId) },
                     onTheme = { showThemeDialog() },
@@ -342,7 +343,7 @@ class MineFragment : Fragment() {
             val title = uiState.imPeerName.takeIf { it.isNotBlank() } ?: getString(R.string.mine_im)
             val peer = uiState.imPeerId
             // 第九十二轮：单聊右上角加「…」，点它进对方个人主页；群聊没有单一对象，不加图标
-            if (!ImRepository.isGroup(peer)) {
+            if (!ImSupport.isGroup(peer)) {
                 act.showToolbarSub(
                     title,
                     onBack = { goBack() },
@@ -461,6 +462,7 @@ class MineFragment : Fragment() {
      * [title]：单聊是对方姓名、群聊是群名（会话列表直接给），空的话回落到本地缓存去查。
      */
     fun openImChat(peerId: String, title: String = "") {
+        if (!ImSupport.ENABLED) return
         if (peerId.isBlank() || view == null) return
         // 从「别人的主页 → 发私信」直接进会话时也把通知权限问一次（列表页那条路在 ImScreens 里）
         (activity as? com.lanhang.miuix.ui.MainActivity)?.ensureNotifyPermission()
@@ -480,7 +482,7 @@ class MineFragment : Fragment() {
             open(entry)
         }
         // 名字没缓存过就补一次（工作圈那套 staffs/batch 缓存，同一个 id）；群聊不查人
-        if (ImRepository.isGroup(peerId)) return
+        if (ImSupport.isGroup(peerId)) return
         viewLifecycleOwner.lifecycleScope.launch {
             runCatching { UserInfoCache.resolve(listOf(peerId)) }
             val name = UserInfoCache.get(peerId)?.name.orEmpty()
@@ -560,6 +562,11 @@ class MineFragment : Fragment() {
     /** 工作圈互动未读数（角标）；失败就保持旧值，不打扰用户 */
     private fun refreshUnread() {
         if (uiState.page != MinePage.ROOT) return
+        // 演示版没有服务端互动消息，角标固定为 0
+        if (BuildConfig.DEMO) {
+            if (uiState.unreadCount != 0) uiState = uiState.copy(unreadCount = 0)
+            return
+        }
         viewLifecycleOwner.lifecycleScope.launch {
             val count = runCatching {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -582,9 +589,13 @@ class MineFragment : Fragment() {
         if (uid.isEmpty()) return
         staffLoaded = true
         lifecycleScope.launch {
-            val staff = runCatching {
-                withContext(Dispatchers.IO) { RceApi.getStaff(uid) }
-            }.getOrNull()
+            val staff = if (BuildConfig.DEMO) {
+                com.lanhang.miuix.demo.DemoData.meStaff()
+            } else {
+                runCatching {
+                    withContext(Dispatchers.IO) { RceApi.getStaff(uid) }
+                }.getOrNull()
+            }
             if (staff != null) {
                 Session.staffNo = staff.staffNo.orEmpty()
                 Session.department = cleanDepartment(staff.depart_name, staff.org, "")
@@ -617,6 +628,19 @@ class MineFragment : Fragment() {
      * 官方版离开页面即失效，这里做成「进页面取一次 + 点二维码重取」。
      */
     private fun refreshIdCard() {
+        // 演示版：固定测试串本地生成二维码，不请求 /apps/getUserQRCode
+        if (BuildConfig.DEMO) {
+            val at = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
+            uiState = uiState.copy(
+                idCard = uiState.idCard.copy(
+                    token = com.lanhang.miuix.demo.DemoData.QR_CODE,
+                    loading = false,
+                    error = null,
+                    refreshedAt = at,
+                ),
+            )
+            return
+        }
         uiState = uiState.copy(idCard = uiState.idCard.copy(loading = true, error = null))
         lifecycleScope.launch {
             val token = runCatching {
@@ -720,6 +744,8 @@ class MineFragment : Fragment() {
 
     /** 评论/点赞后回刷单条动态（官方同样用 GET /feed/{id} 取最新评论） */
     private fun reloadFeed(item: MomentItem) {
+        // 演示版：点赞/评论只改本地对象，不回刷单条动态
+        if (BuildConfig.DEMO) return
         val feedId = item.feed.feed_id ?: return
         lifecycleScope.launch {
             val fresh = runCatching {

@@ -14,7 +14,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import com.lanhang.miuix.BuildConfig
 import com.lanhang.miuix.R
+import com.lanhang.miuix.im.ImSupport
 import com.lanhang.miuix.mine.UserProfilePage
 import com.lanhang.miuix.moments.CommentEntry
 import com.lanhang.miuix.moments.LikeEntry
@@ -182,9 +184,13 @@ class ProfileStore(
     fun loadStaff(uid: String) {
         if (uid.isBlank()) return
         scope.launch {
-            val staff = runCatching {
-                withContext(Dispatchers.IO) { RceApi.getStaff(uid) }
-            }.getOrNull()
+            val staff = if (BuildConfig.DEMO) {
+                com.lanhang.miuix.demo.DemoData.staffById(uid)
+            } else {
+                runCatching {
+                    withContext(Dispatchers.IO) { RceApi.getStaff(uid) }
+                }.getOrNull()
+            }
             if (staff == null) {
                 // 拿不到就退回批量接口，至少有名字和头像
                 runCatching { withContext(Dispatchers.IO) { UserInfoCache.resolve(listOf(uid)) } }
@@ -260,6 +266,8 @@ class ProfileStore(
         }
         markLiked(!liked)
         scope.launch {
+            // 演示版：只翻转本地状态
+            if (BuildConfig.DEMO) return@launch
             try {
                 withContext(Dispatchers.IO) {
                     if (liked) MomentsApi.cancelLike(feedId) else MomentsApi.like(feedId)
@@ -308,6 +316,8 @@ class ProfileStore(
 
     /** 评论/点赞后回刷单条动态（官方同样用 GET /feed/{id} 取最新评论） */
     private fun reloadFeed(uid: String, item: MomentItem) {
+        // 演示版：点赞/评论只改本地对象，不回刷单条动态
+        if (BuildConfig.DEMO) return
         val feedId = item.feed.feed_id ?: return
         scope.launch {
             val fresh = runCatching {
@@ -348,7 +358,8 @@ fun ProfileStackHost(
     store: ProfileStore,
     onTitle: (String) -> Unit,
     onOpenProfile: (String) -> Unit,
-    onMessage: (String, String) -> Unit,
+    /** 「发私信」出口；保守版传 null（或由 [ImSupport.ENABLED] 关掉） */
+    onMessage: ((String, String) -> Unit)? = null,
     onImage: (List<String>, List<String>, Int, Rect?) -> Unit,
     emptyText: String,
 ) {
@@ -395,7 +406,11 @@ fun ProfileStackHost(
                     stack.push(next)
                 }
             },
-            onMessage = { onMessage(pageUid, slice.staff?.name.orEmpty()) },
+            onMessage = if (ImSupport.ENABLED && onMessage != null) {
+                { onMessage(pageUid, slice.staff?.name.orEmpty()) }
+            } else {
+                null
+            },
             listState = listStates.getOrPut(pageUid) { LazyListState() },
         )
     }

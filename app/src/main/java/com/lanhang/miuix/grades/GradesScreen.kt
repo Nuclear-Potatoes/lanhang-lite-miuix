@@ -34,6 +34,7 @@ import com.lanhang.miuix.ui.miuix.isDarkTheme
 import com.lanhang.miuix.ui.miuix.liftForDark
 import com.lanhang.miuix.ui.miuix.refreshTexts
 import com.lanhang.miuix.ui.miuix.showMiuixPicker
+import com.lanhang.miuix.ui.motion.revealOnEnter
 import com.lanhang.miuix.ui.shell.ReportListScroll
 import com.lanhang.miuix.session.Session
 import com.lanhang.miuix.ui.shell.ScrollToTop
@@ -203,21 +204,27 @@ fun GradesScreen(
                             state = listState,
                             contentPadding = PaddingValues(bottom = 16.dp),
                         ) {
-                            item(key = "stats") { GradeStatsCard(scores) }
+                            item(key = "stats") {
+                                Box(Modifier.revealOnEnter(index = 0)) { GradeStatsCard(scores) }
+                            }
                             if (scores.isEmpty()) {
                                 item(key = "empty") {
-                                    GradeEmptyCard(
-                                        emptyText = emptyText,
-                                        hint = if (semesters.size > 1) {
-                                            stringResource(R.string.grades_empty_hint)
-                                        } else {
-                                            null
-                                        },
-                                    )
+                                    Box(Modifier.revealOnEnter(index = 1)) {
+                                        GradeEmptyCard(
+                                            emptyText = emptyText,
+                                            hint = if (semesters.size > 1) {
+                                                stringResource(R.string.grades_empty_hint)
+                                            } else {
+                                                null
+                                            },
+                                        )
+                                    }
                                 }
                             } else {
                                 item(key = "listHeader") { Spacer(Modifier.height(2.dp)) }
-                                item(key = "list") { GradeListCard(scores) }
+                                item(key = "list") {
+                                    Box(Modifier.revealOnEnter(index = 1)) { GradeListCard(scores) }
+                                }
                             }
                         }
                     }
