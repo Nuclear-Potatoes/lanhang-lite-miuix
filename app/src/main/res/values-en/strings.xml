@@ -272,6 +272,7 @@
     <string name="error_request_failed">Request failed</string>
     <string name="error_request_failed_code">Request failed (%1$d)</string>
     <string name="error_cookie_missing">Not signed in (no cookie)</string>
+    <string name="error_moments_login_expired">Moment session expired, please sign out and sign in again</string>
     <string name="error_user_missing">Not signed in (no user id)</string>
     <string name="error_auth_empty">Empty auth response</string>
     <string name="error_auth_missing">Auth response has no authorization</string>
@@ -622,6 +623,9 @@
     <string name="moments_filter_summary_none">On · no rules selected</string>
     <string name="moments_filter_summary_on">On · %1$d keywords</string>
     <string name="moments_filter_section_main">Filter switch</string>
+    <string name="moments_message_scope_section">Interaction messages</string>
+    <string name="moments_message_scope_all_title">Show all interactions</string>
+    <string name="moments_message_scope_all_summary">When off, only likes and comments on your own posts are shown; when on, new interactions on posts you took part in are shown too</string>
     <string name="moments_filter_enable_title">Keyword filter</string>
     <string name="moments_filter_enable_summary">Hides matching posts on this device only; nothing on the server changes</string>
     <string name="moments_filter_section_preset">Presets</string>

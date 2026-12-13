@@ -292,6 +292,7 @@
     <string name="error_user_missing">未登录（无用户信息）</string>
     <string name="error_auth_empty">认证返回为空</string>
     <string name="error_auth_missing">认证返回缺少 authorization</string>
+    <string name="error_moments_login_expired">工作圈登录已失效，请退出账号重新登录</string>
     <string name="error_relogin">登录已失效，请重新登录</string>
     <string name="error_schedule_login">课表登录失败，请重新登录</string>
     <string name="error_schedule_request">课表数据请求失败</string>
@@ -762,6 +763,9 @@
     <string name="moments_filter_summary_none">已开启 · 未选任何规则</string>
     <string name="moments_filter_summary_on">已开启 · %1$d 个关键词</string>
     <string name="moments_filter_section_main">过滤开关</string>
+    <string name="moments_message_scope_section">互动消息</string>
+    <string name="moments_message_scope_all_title">显示全部互动消息</string>
+    <string name="moments_message_scope_all_summary">关闭时只提示与我自己的帖子有关的赞和评论；打开后，我参与过的别人动态下的新互动也会显示</string>
     <string name="moments_filter_enable_title">关键词过滤</string>
     <string name="moments_filter_enable_summary">只在本机隐藏命中的动态，不修改服务端内容</string>
     <string name="moments_filter_section_preset">预设分类</string>

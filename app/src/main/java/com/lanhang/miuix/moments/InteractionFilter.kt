@@ -42,6 +42,11 @@ object InteractionFilter {
      */
     fun unreadIdsMine(unread: List<InteractionMessage>): List<String> {
         if (unread.isEmpty()) return emptyList()
+        // 第一百零八轮：显示全部互动时，角标也按服务端全部未读算，
+        // 否则角标会比列表里能看到的条数少，看起来像「有消息但点进去没有」
+        if (MomentMessageScope.allInteractions) {
+            return unread.map { it.messageId }.filter { it.isNotBlank() }
+        }
         val feeds = feedsOf(unread)
         return keepMine(unread, feeds).map { it.messageId }.filter { it.isNotBlank() }
     }

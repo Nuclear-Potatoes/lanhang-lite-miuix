@@ -40,6 +40,8 @@ class App : Application() {
         GradesRepository.init(this)
         // 工作圈关键词过滤 + 上课提醒（第三十一轮）
         com.lanhang.miuix.moments.MomentsFilterStore.init(this)
+        // 第一百零八轮：「消息」页显示全部互动 / 只看我的帖子（本机开关）
+        com.lanhang.miuix.moments.MomentMessageScope.init(this)
         com.lanhang.miuix.schedule.ClassReminderStore.init(this)
         // 演示版：把测试用户写进工作圈 / 通讯录共用的用户缓存（不发任何请求）
         if (BuildConfig.DEMO) {

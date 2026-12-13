@@ -1,7 +1,7 @@
 # 蓝航Lite · Miuix 改版（lanhang-lite-miuix）
 
 南昌航空大学「蓝航」App 的第三方轻量客户端，**Miuix（HyperOS 风格）视觉重构版**。
-包名 `com.lanhang.miuix`，当前版本 **1.2.0（versionCode 85）**。
+包名 `com.lanhang.miuix`，当前版本 **1.3.0（versionCode 86）**。
 
 本仓库只发布**保守版（plain）**与**演示版（demo）**：不含私信、不含融云 SDK，
 也没有相关源码。含私信的自用版只在作者本地构建，不对外分发。

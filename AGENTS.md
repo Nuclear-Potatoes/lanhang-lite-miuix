@@ -7,6 +7,181 @@
 > `VERSION.md` 与提交历史也找不到对应条目，故不擅自补写。另把误写成 `### 71.` 的一节提到二级标题、
 > 把 `## 69.11` 发版块改回 `## 70.`（两处均在正文留有整理说明）。
 
+## 109. 第一百零九轮（2026-12-13）：验证工作圈消息同步 + 20006 提示修正 + 发版 1.3.0
+
+### 109.1 验证：工作圈消息同步本身没问题
+
+模拟器（Android Studio 启动）实测「我的 → 消息」：
+
+```
+GET /message/history?from_message_id=&size=20 -> 200
+{"code":20000, "result":[]}
+
+GET /message/unread -> 200 {"code":20000, "result":[]}
+
+MomentMsg: 首屏 pages=1 raw=0 kept=0 cursor=null more=false
+```
+
+结论：请求发出、鉴权通过、解析正常、页面如实显示空态 —— **服务端返回 0 条**，
+不是客户端过滤或同步坏了。用户随后确认「官方蓝航 App 同一账号也看不到」，功能确认无误。
+
+### 109.2 20006 登录失效提示
+
+排查中发现在模拟器上 `/user/auth` 会回 `20006 login auth failed`，以前直接把这句英文抛到界面上。
+现在 `MomentsApi` 把 20006 也按「登录态失效」处理：先清 authorization 重试一次，
+仍失败就提示「工作圈登录已失效，请退出账号重新登录」（中英文各一条）。
+`engine.aar` 已重建（191,814 字节）。
+
+### 109.3 发版 1.3.0
+
+- `versionCode` 85 → 86，`versionName` 1.2.0 → 1.3.0。
+- VERSION.md 新增 1.3.0 行，汇总第 97–109 轮。
+- 公开仓库同步：只同步 `app/src/main`、`app/src/plain`、`app/src/demo`、`app/libs/engine.aar`、
+  `AGENTS.md`、`VERSION.md`、`README.md`；**不覆盖** `app/build.gradle.kts` 与 `.github/`
+  （公开仓库这两个是单独维护的去 self 版本，只把版本号改成 1.3.0 / 86）；
+  **不复制** `app/src/self` 与 `app/libs/im_lib-*.aar`。
+- push `main` + `tag v1.3.0`，Actions 自动构建并发布 plain + demo 两个 APK。
+
+## 108. 第一百零八轮（2026-12-13）：工作圈消息范围加设置项（本地包，未 push）
+
+### 108.1 需求
+
+用户希望「工作圈收到的消息」能显示服务端全部互动，并明确要求在**设置里加一个选项**，
+可以切换「只保留我自己帖子的消息」与「显示全部互动」。
+
+### 108.2 背景：消息本来就是服务端同步的
+
+「我的 → 消息」没有任何本地库，每次进入都调 `/message/history`（游标翻页）、
+`/message/unread`、`/message/unread_count`。用户感觉「收不到」的真正原因是
+`InteractionFilter` 按第二十四轮的规则只保留「我自己帖子」的互动，
+别人动态下我参与过的互动被客户端丢掉了 —— 不是同步问题。
+
+### 108.3 改动
+
+- 新增 `moments/MomentMessageScope.kt`（本机 SharedPreferences 开关，默认 false = 只保留我的帖子），
+  在 `App.onCreate` 里 init。
+- `MessagesScreen.keepMyFeeds`：打开开关时不做作者过滤，服务端返回什么显示什么。
+- `InteractionFilter.unreadIdsMine`：打开开关时角标按服务端全部未读算，
+  避免「角标有数、列表里没有」。
+- 「设置 → 工作圈」页顶部新增「互动消息 / 显示全部互动消息」开关，摘要写明两种模式的差别。
+- 新增中英文字符串各 3 条。
+
+### 108.4 验证
+
+- `compilePlainReleaseKotlin` 通过；三变体全部 BUILD SUCCESSFUL。
+- 两种模式拉的是同一份 `/message/history`，切换开关不需要重新登录，下次进消息页生效。
+- **待真机**：设置 → 工作圈 → 打开「显示全部互动消息」→ 回「我的 → 消息」，
+  应能看到别人动态下我参与过的互动；关掉后恢复成只有自己帖子的互动，角标同步变化。
+
+### 108.5 产物
+
+| 文件 | 大小 | SHA256 前 16 位 |
+|---|---|---|
+| `lanhang-miuix-1.2.0-self.apk` | 8,821,331 | 7E5FA849716E9153 |
+| `lanhang-miuix-1.2.0-plain.apk` | 4,407,924 | C20A653C68AE7322 |
+| `lanhang-miuix-1.2.0-demo.apk` | 4,407,184 | B0B95345ABBD0162 |
+
+版本号仍是 85 / 1.2.0（未 push，按「不 push 不改版本号」的规矩）。
+
+### 108.6 追加（2026-12-13）：首屏连拉 3 页 + 加载更多可点击
+
+用户反馈「打开显示全部互动后点刷新仍看不到曾收到的消息」。排查确认不是过滤问题，而是取数范围：
+
+- 服务端 `/message/history` 一页只给 20 条，首屏只拉第一页；
+- 底部「加载更多」靠 `LaunchedEffect(messages?.size)` 在 `item("more")` 被组合时触发，
+  列表不满一屏、或这次组合被取消时就不会再请求，用户永远停在第一页。
+
+改成：
+
+- 首屏一次连拉最多 3 页（60 条），每页失败按空页处理，不会卡死；
+- 底部加载项也可以**直接点击**重试，`LaunchedEffect` 的 key 加上 `revision`，刷新后能重新触发；
+- 新增日志 tag `MomentMsg`：`首屏 pages=3 raw=60 kept=… more=… 全部互动=true`，
+  真机上一眼能看出服务端到底给了多少条、过滤后剩多少。
+
+## 107. 第一百零七轮（2026-12-13）：私信补拉云端历史消息（本地包，未 push）
+
+### 107.1 需求
+
+用户反馈：消息页面只能收到「安装 App 之后」的消息，安装之前收到的历史消息没有同步到本地。
+
+### 107.2 根因
+
+融云 IMLib 的本地数据库只存**本机收发过**的消息。`ImRepository.loadMessages` 只调了
+`RongIMClient.getLatestMessages(...)`（只读本地最近 50 条），从来没调用过服务端的
+`getRemoteHistoryMessages`。新装 / 重装 / 清过数据的设备本地库是空的，
+于是「安装之前的聊天记录」永远看不到。
+
+（会话列表同理：IMLib 2.9 没有「拉服务端会话列表」的客户端 API，`getConversationList`
+只读本地库。旧会话要出现，只能等对方再发消息建会话。）
+
+### 107.3 改动
+
+- `ImRepository.loadMessages`：本地不足 50 条时（典型就是新设备），调用新增的
+  `loadRemoteHistory(...)`。
+- `loadRemoteHistory`：`getRemoteHistoryMessages(type, peerId, 0L, 50, ...)` 从服务端漫游拉最近
+  50 条；成功后与本地**取并集**（`distinctBy { key }` + 按时间排序）再落盘 ——
+  不能像 `mergeThread` 那样整段替换，否则本地更新、发送中的回声会丢。
+  失败静默（本地有什么先显示什么）。
+- 新增进程内 `remoteHistoryPulled`：同一会话补成功一次就不再重复请求。
+
+### 107.4 验证与限制
+
+- `compileSelfReleaseKotlin` 通过；`assembleSelfRelease` 成功，self 包已更新
+  （plain / demo 不含私信，产物无变化）。
+- **待真机**：卸载重装后打开一个旧会话，应能看到安装前的历史；日志 tag `LanhangIM`
+  会打 `远程历史 peer=... 条数=...`。
+- **已知限制**：融云 IMLib 2.9 的客户端 SDK 不提供「服务端会话列表」接口
+  （`getConversationList` 只读本地库），所以**会话列表里的旧会话无法自动补出来**；
+  历史消息要进到会话里才看得到。这是 SDK 能力边界，不是本次改动能解决的。
+
+### 107.5 产物
+
+| 文件 | 大小 | SHA256 前 16 位 |
+|---|---|---|
+| `lanhang-miuix-1.2.0-self.apk` | 8,819,675 | 40776CB71B5EB4B3 |
+| `lanhang-miuix-1.2.0-plain.apk` | 4,406,268 | BEE00C674FBF50B3（未受本次改动影响） |
+| `lanhang-miuix-1.2.0-demo.apk` | 4,405,524 | D81B53CBEA3E8CF8（未受本次改动影响） |
+
+版本号仍是 85 / 1.2.0（未 push）。
+
+## 106. 第一百零六轮（2026-12-13）：图书馆座位图统一为圆角矩形（本地包，未 push）
+
+### 106.1 需求
+
+用户真机反馈：座位图标形状不统一 —— 一楼是圆角矩形、二楼是圆形。要求所有楼层统一成圆角矩形。
+
+### 106.2 根因（两处叠加，只改一处不够）
+
+1. **圆角半径固定 3dp**（原 `SeatMapView.radiusPx`）。1×1 的小格子短边只有 7dp 左右，
+   半径正好等于半宽，Canvas 的 `drawRoundRect` 会把它画成**圆形**；2×1 的座位才是圆角矩形。
+   同一张图的座位尺寸本来就不一致，于是同屏出现两种形状。
+2. **占用 / 关闭座位是半透明填充**（alpha 0.28 / 0.12）。厂商平面图（`planUrl`）里本来就画好了
+   座位形状，一楼底图画的是圆角矩形、二楼是圆形 —— 半透明色块盖不住，底图形状直接透出来。
+
+### 106.3 改动
+
+- `SeatMapView.kt`：新增 `seatRadius(w, h) = (短边 × 0.18).coerceIn(1.2dp, 4dp)`，
+  每个座位按自己的尺寸算圆角并替换原来的固定 `radiusPx`，小格子也不会被画成圆。
+- `LibrarySeatScreen.kt`：`taken` / `closed` 改用 `.compositeOver(backdrop)` 先混成**不透明**实色，
+  完全盖住底图里的座位形状；空闲座位本来就是不透明的 `background`，不受影响。
+
+### 106.4 验证
+
+- `compilePlainReleaseKotlin` 通过；三变体 `assembleSelfRelease / plain / demo` 全部 BUILD SUCCESSFUL。
+- 三个 APK 已更新到项目根；大小与上一轮相同是因为改动只有几行、R8 压缩后字节数恰好一致
+  （哈希均已变化，工具有回读校验）。
+- **待真机**：一楼 / 二楼的座位图各看一眼，空闲 / 占用 / 关闭 / 选中四种状态都应统一为圆角矩形。
+
+### 106.5 产物
+
+| 文件 | 大小 | SHA256 前 16 位 |
+|---|---|---|
+| `lanhang-miuix-1.2.0-self.apk` | 8,819,675 | 41AAC5089946BEFA |
+| `lanhang-miuix-1.2.0-plain.apk` | 4,406,268 | BEE00C674FBF50B3 |
+| `lanhang-miuix-1.2.0-demo.apk` | 4,405,524 | D81B53CBEA3E8CF8 |
+
+版本号仍是 85 / 1.2.0（未 push，按「不 push 不改版本号」的规矩）。
+
 ## 105. 第一百零五轮（2026-12-13）：公开仓库剥离私信与旧发行版（仓库治理，未改业务代码）
 
 ### 105.1 需求

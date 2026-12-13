@@ -86,7 +86,15 @@ class SeatMapView @JvmOverloads constructor(
     /** 本次拖动是否由本 View 处理（false 表示让给外层滚动容器） */
     private var panning = false
 
-    private val radiusPx = dp(3f)
+    /**
+     * 座位圆角：按每个座位的**短边**取比例并夹上下限。
+     *
+     * 原来固定 `dp(3f)`，遇到 1×1 的小格子时半径正好等于半宽，Canvas 会把它画成**圆形**；
+     * 2×1 的座位才是圆角矩形 —— 同一张座位图里出现两种形状（用户反馈「一楼圆角矩形、
+     * 二楼圆形」正是这个）。改成按短边比例后，无论格子多大都保持圆角矩形。
+     */
+    private fun seatRadius(w: Float, h: Float): Float =
+        (minOf(w, h) * 0.18f).coerceIn(dp(1.2f), dp(4f))
 
     private val planPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -252,31 +260,32 @@ class SeatMapView @JvmOverloads constructor(
             val bottom = originY + (seat.y + seat.h) * cell - dp(0.6f)
             if (right <= left || bottom <= top) continue
             seatRect.set(left, top, right, bottom)
+            val radius = seatRadius(seatRect.width(), seatRect.height())
 
             val selected = seat.id == selectedId
             when {
                 selected -> {
                     fillPaint.color = selectedFill
-                    canvas.drawRoundRect(seatRect, radiusPx, radiusPx, fillPaint)
+                    canvas.drawRoundRect(seatRect, radius, radius, fillPaint)
                 }
 
                 seat.isFree -> {
                     fillPaint.color = freeFill
-                    canvas.drawRoundRect(seatRect, radiusPx, radiusPx, fillPaint)
+                    canvas.drawRoundRect(seatRect, radius, radius, fillPaint)
                     strokePaint.color = freeStroke
-                    canvas.drawRoundRect(seatRect, radiusPx, radiusPx, strokePaint)
+                    canvas.drawRoundRect(seatRect, radius, radius, strokePaint)
                 }
 
                 seat.state == 2 -> {
                     fillPaint.color = closedFill
                     fillPaint.alpha = 110
-                    canvas.drawRoundRect(seatRect, radiusPx, radiusPx, fillPaint)
+                    canvas.drawRoundRect(seatRect, radius, radius, fillPaint)
                     fillPaint.alpha = 255
                 }
 
                 else -> {
                     fillPaint.color = takenFill
-                    canvas.drawRoundRect(seatRect, radiusPx, radiusPx, fillPaint)
+                    canvas.drawRoundRect(seatRect, radius, radius, fillPaint)
                 }
             }
 

@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +50,7 @@ import com.lanhang.miuix.ui.miuix.LoadFailedHint
 import com.lanhang.miuix.ui.miuix.LanhangIcons
 import com.lanhang.miuix.ui.LoadingBlock
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
@@ -85,6 +87,7 @@ fun MessagesScreen(
     onOpenProfile: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var messages by remember { mutableStateOf<List<InteractionMessage>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var more by remember { mutableStateOf(true) }
@@ -111,8 +114,31 @@ fun MessagesScreen(
         }
         val result = runCatching {
             withContext(Dispatchers.IO) {
-                val raw = MomentsApi.getHistoryMessages(null, PAGE_SIZE)
+                // 第一百零八轮补：服务端一页只有 20 条，老消息必须翻页才看得到；而列表不满一屏时
+                // 底部的「加载更多」不一定被组合，用户就永远停在第一页。首屏一次连拉最多 3 页。
+                var raw = MomentsApi.getHistoryMessages(null, PAGE_SIZE)
+                var pageCursor = raw.lastOrNull()?.messageId
+                var pageMore = raw.size >= PAGE_SIZE
+                var pages = 1
+                while (pageMore && pages < 3) {
+                    val next = runCatching { MomentsApi.getHistoryMessages(pageCursor, PAGE_SIZE) }
+                        .getOrDefault(emptyList())
+                    if (next.isEmpty()) {
+                        pageMore = false
+                        break
+                    }
+                    raw = raw + next
+                    pageCursor = next.lastOrNull()?.messageId ?: pageCursor
+                    pageMore = next.size >= PAGE_SIZE
+                    pages++
+                }
                 val (list, texts) = keepMyFeeds(raw)
+                android.util.Log.i(
+                    "MomentMsg",
+                    "首屏 pages=$pages raw=${raw.size} kept=${list.size} cursor=$pageCursor" +
+                        " more=$pageMore 全部互动=" +
+                        com.lanhang.miuix.moments.MomentMessageScope.allInteractions,
+                )
                 UserInfoCache.resolve(list.map { it.userId } + list.mapNotNull { it.replyTo })
                 val unreadIds = runCatching {
                     MomentsApi.getUnreadMessages().map { it.messageId }.toSet()
@@ -124,7 +150,7 @@ fun MessagesScreen(
                 val kept = list.map { it.messageId }.toSet()
                 Loaded(
                     list, texts, unreadIds.filter { it in kept }.toSet(),
-                    raw.lastOrNull()?.messageId, raw.size >= PAGE_SIZE,
+                    pageCursor, pageMore,
                 )
             }
         }
@@ -148,6 +174,11 @@ fun MessagesScreen(
             withContext(Dispatchers.IO) {
                 val raw = MomentsApi.getHistoryMessages(last, PAGE_SIZE)
                 val (list, texts) = keepMyFeeds(raw)
+                android.util.Log.i(
+                    "MomentMsg",
+                    "翻页 from=$last raw=${raw.size} kept=${list.size}" +
+                        " next=${raw.lastOrNull()?.messageId}",
+                )
                 UserInfoCache.resolve(list.map { it.userId })
                 Loaded(list, texts, emptySet(), raw.lastOrNull()?.messageId,
                     raw.size >= PAGE_SIZE)
@@ -231,10 +262,12 @@ fun MessagesScreen(
                     }
                     if (more && filter == FILTER_ALL) {
                         item("more") {
-                            LaunchedEffect(messages?.size) { loadMore() }
+                            LaunchedEffect(messages?.size, revision) { loadMore() }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    // 也可以直接点：自动翻页万一被取消或失败，用户不用干等
+                                    .clickable { scope.launch { loadMore() } }
                                     .padding(vertical = 16.dp),
                                 horizontalArrangement = Arrangement.Center,
                             ) {
@@ -397,7 +430,13 @@ private fun FilterPill(text: String, selected: Boolean, onClick: () -> Unit) {
 private fun keepMyFeeds(raw: List<InteractionMessage>): Pair<List<InteractionMessage>, Map<String, String>> {
     val feeds = InteractionFilter.feedsOf(raw)
     val texts = feeds.associate { feed -> feed.feed_id.orEmpty() to feedText(feed.content) }
-    return InteractionFilter.keepMine(raw, feeds) to texts
+    // 第一百零八轮：设置里可以切到「显示全部互动」——那时不做作者判断，服务端返回什么都留下
+    val kept = if (com.lanhang.miuix.moments.MomentMessageScope.allInteractions) {
+        raw
+    } else {
+        InteractionFilter.keepMine(raw, feeds)
+    }
+    return kept to texts
 }
 
 /** 一次加载的结果（含翻页游标：用服务端原始列表的最后一条，过滤后也不会卡住翻页） */

@@ -60,6 +60,8 @@ fun MomentsFilterScreen(
     var rules by remember { mutableStateOf(MomentsFilterStore.customRules()) }
     var input by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf<String?>(null) }
+    // 第一百零八轮：「消息」页显示范围（只保留我自己帖子 / 显示全部互动）
+    var showAllMessages by remember { mutableStateOf(MomentMessageScope.allInteractions) }
 
     val addEmpty = stringResource(R.string.moments_filter_add_empty)
     val addTooLong = stringResource(R.string.moments_filter_add_too_long, MomentTextMatcher.MAX_QUERY_LENGTH)
@@ -87,6 +89,40 @@ fun MomentsFilterScreen(
         state = listState,
         contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
     ) {
+        item("messageScope") {
+            FilterSectionLabel(stringResource(R.string.moments_message_scope_section))
+            Card(modifier = Modifier.padding(horizontal = 12.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.moments_message_scope_all_title),
+                            style = MiuixTheme.textStyles.body1,
+                            color = MiuixTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = stringResource(R.string.moments_message_scope_all_summary),
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = showAllMessages,
+                        onCheckedChange = {
+                            showAllMessages = it
+                            MomentMessageScope.allInteractions = it
+                        },
+                    )
+                }
+            }
+        }
+
         item("switch") {
             FilterSectionLabel(stringResource(R.string.moments_filter_section_main))
             Card(modifier = Modifier.padding(horizontal = 12.dp)) {

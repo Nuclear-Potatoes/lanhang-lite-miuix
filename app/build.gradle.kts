@@ -18,7 +18,7 @@ val hasReleaseSigning = listOf(
 ).all { it.isPresent }
 
 /** 两个变体共用同一版本号；APK 文件名与输出目录里的 versionName 都从它取 */
-val appVersionName = "1.2.0"
+val appVersionName = "1.3.0"
 
 android {
     namespace = "com.lanhang.miuix"
@@ -28,7 +28,7 @@ android {
         applicationId = "com.lanhang.miuix"
         minSdk = 26
         targetSdk = 35
-        versionCode = 85
+        versionCode = 86
         versionName = appVersionName
         // 私信引入的融云 SDK 每个 ABI 都带一份 ~9MB 的 libRongIMLib.so；x86（32 位模拟器）
         // 没有真实设备，去掉省 9MB。arm64 + armeabi-v7a 覆盖真机，x86_64 覆盖模拟器。

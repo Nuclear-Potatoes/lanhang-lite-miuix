@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -540,8 +541,13 @@ private fun SeatMapHost(
     // 底色用「卡片同款浅灰」，空闲座位画成白底 + 灰描边才立得起来（原来的浅灰对浅灰实测看不清）
     val backdrop = MiuixTheme.colorScheme.surfaceContainerHigh
     val free = MiuixTheme.colorScheme.background
+    // 占用 / 关闭必须是**不透明**的：原来用 28% / 12% 半透明，厂商平面图里画好的座位形状
+    // 会透出来（一楼底图画的是圆角矩形、二楼是圆形），看起来像两种图标。
+    // compositeOver 先把半透明色混到卡片底色上，得到的实色能完全盖住底图。
     val taken = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.28f)
+        .compositeOver(backdrop)
     val closed = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.12f)
+        .compositeOver(backdrop)
     val stroke = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.35f)
     val selectedFill = MiuixTheme.colorScheme.primary
     val onSelected = MiuixTheme.colorScheme.onPrimary
