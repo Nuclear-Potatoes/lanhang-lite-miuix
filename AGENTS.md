@@ -7,6 +7,47 @@
 > `VERSION.md` 与提交历史也找不到对应条目，故不擅自补写。另把误写成 `### 71.` 的一节提到二级标题、
 > 把 `## 69.11` 发版块改回 `## 70.`（两处均在正文留有整理说明）。
 
+## 105. 第一百零五轮（2026-12-13）：公开仓库剥离私信与旧发行版（仓库治理，未改业务代码）
+
+### 105.1 需求
+
+用户要求：公开仓库不再对外提供含私信的自用版；把历史 release 隐藏；以后只发布保守版（plain）与演示版（demo）。
+
+### 105.2 公开仓库的改动（`push\repo` → GitHub `main`，提交 `3d81ec2`）
+
+- 删除 `app/src/self`（私信 / 通讯录 / 好友 / 私信通知，共 12 个文件）与
+  `app/libs/im_lib-2.9.24-patched.aar`；`app/build.gradle.kts` 去掉 `self` flavor 与融云依赖，
+  公开仓库只保留 `plain` / `demo` 两个变体。
+- 删除旧结构残留 `app/src/main/java/com/lanhang/miuix/im`（1.2.0 之前的单体版私信代码）。
+- `.github/workflows/release.yml`：一次构建 `assemblePlainRelease` + `assembleDemoRelease`，
+  Release 同时上传 `-plain.apk` 与 `-demo.apk`（附 `SHA256SUMS.txt`）。
+- `README.md`：说明仓库只发 plain / demo、不含私信与融云 SDK，删掉 self 构建命令与 AAR 说明。
+- 公开仓库镜像独立构建验证：`assemblePlainRelease` + `assembleDemoRelease` → BUILD SUCCESSFUL。
+
+### 105.3 旧发行版处理
+
+- GitHub 上原有 31 个 release（`v1.0.0` – `v1.2.0`），全部是含私信的单体 APK。
+  已通过 API 逐个 `PATCH draft=true` 转为草稿，**未删除**：资产仍在、可随时恢复为公开。
+- 复核：带令牌可见 31 个（全部 draft，已发布 0）；匿名访问 Releases 列表 0 条，
+  `releases/latest` 返回 404 —— 对外已无任何含私信安装包入口。
+
+### 105.4 以后发版约定
+
+- 只发布 `plain` 与 `demo` 两个 APK；`self` 只在本机构建，不进公开仓库、不进 Release。
+- 推 tag 触发的 Actions 已按上述两条改造，无需再手工调整。
+
+### 105.5 注意（下一个接手者必读）
+
+本地开发树 `src\lanhang-lite-main` 仍保留 `self` 变体与融云 AAR（自用版要能构建）。
+以后同步到 `push\repo` 时**不能直接全量 robocopy**：会把这二者带回去。同步后必须补三步：
+
+1. 删 `app/src/self` 与 `app/libs/im_lib-*.aar`；
+2. 重新打 `app/build.gradle.kts` 的补丁（去掉 self flavor 与 `selfImplementation`）；
+3. 重新打 `.github/workflows/release.yml` 的双变体构建/上传补丁。
+
+更省事的做法是把这三处改成「公开仓库单独维护」：源码只同步 `app/src/main`、`app/src/plain`、
+`app/src/demo` 与 `app/src/main/res`，构建脚本与 CI 不参与同步。
+
 ## 104. 第一百零四轮（2026-12-13）：图书馆座位预约两处真机反馈修复（本地包，未 push）
 
 ### 104.1 用户真机实测反馈
