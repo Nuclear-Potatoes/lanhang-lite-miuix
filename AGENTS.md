@@ -7,6 +7,30 @@
 > `VERSION.md` 与提交历史也找不到对应条目，故不擅自补写。另把误写成 `### 71.` 的一节提到二级标题、
 > 把 `## 69.11` 发版块改回 `## 70.`（两处均在正文留有整理说明）。
 
+## 110. 第一百一十轮（2026-12-17）：安装包国内 CDN 托管 + 扫码即下载
+
+### 110.1 方案与实测
+
+- 托管位置：公开仓库 `apk/` 目录（`.gitignore` 的 `*.apk` 规则需 `git add -f` 强制加入）。
+- 分发 CDN：jsDelivr，节点用 `gcore.jsdelivr.net`。实测 `cdn.jsdelivr.net` 在本机超时，
+  `fastly.jsdelivr.net` 可作备选。
+- URL 模板：`https://gcore.jsdelivr.net/gh/Nuclear-Potatoes/lanhang-lite-miuix@main/apk/lanhang-miuix-<版本>-<变体>.apk`
+- 实测下载：4,408,480 字节 / 3.37s（1.25 MB/s）、2.38s（1.77 MB/s），4.4MB 包 2–3 秒下完。
+
+### 110.2 二维码
+
+- 生成脚本 `scratch/gen_qr.py`（Python `qrcode` + Pillow），产物在 `qr/`：
+  `plain-qr.png` / `demo-qr.png` 及同名 SVG（784×784，可直接打印）。
+- 校验脚本 `scratch/verify_qr.py`（OpenCV 解码回读，确认指向正确 URL）。
+- 每次发版：把新 APK 放进 `push/repo/apk/`、`git add -f`、push，再把 `gen_qr.py` 里的版本号
+  改成新版本重跑一次。
+
+### 110.3 注意
+
+- 二维码固定用 `gcore.jsdelivr.net`；个别网络下不通时，把域名换成 `fastly.jsdelivr.net` 即可。
+- jsDelivr 对 `@main` 有缓存，但文件名带版本号，发版后 URL 自动变化，不会读到旧包。
+- 仓库体积每版约 +8.8MB；只提交 plain 与 demo，self 包不进公开仓库。
+
 ## 109. 第一百零九轮（2026-12-13）：验证工作圈消息同步 + 20006 提示修正 + 发版 1.3.0
 
 ### 109.1 验证：工作圈消息同步本身没问题
