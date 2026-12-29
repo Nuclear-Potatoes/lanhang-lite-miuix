@@ -2,8 +2,6 @@ package com.lanhang.miuix.settings
 
 import android.app.Activity
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import com.lanhang.miuix.BuildConfig
 import com.lanhang.miuix.R
 import com.lanhang.miuix.ui.miuix.showMiuixConfirm
@@ -130,8 +128,8 @@ object UpdatePrompt {
                         confirmText = context.getString(R.string.settings_check_update_download),
                         dismissText = context.getString(R.string.settings_check_update_later),
                         onConfirm = {
-                            // 优先给 APK 直链（点了就开始下），没有就退回 release 页
-                            openUrl(context, release.apkUrl ?: release.pageUrl)
+                            // 第 119 轮：下载方式交给各变体（公开版浏览器直下，鉴权版 App 内带 token）
+                            PrivateUpdateDownloader.download(context, release)
                         },
                     )
                 }
@@ -151,6 +149,13 @@ object UpdatePrompt {
                 }
 
                 is UpdateChecker.Result.Failed -> {
+                    // 第 119 轮：把失败原因写进日志，真机排查私有源 / 中转连通性时一眼可见
+                    android.util.Log.i(
+                        "UpdatePrompt",
+                        "更新检查失败 reason=" + result.message +
+                            " repo=" + UpdateSource.REPO +
+                            " proxy=" + if (UpdateSource.apiUrl("https://api.github.com/").startsWith("https://api.github.com/")) "直连" else "中转",
+                    )
                     onHint(context.getString(R.string.settings_check_update_failed))
                     if (silent) return@launch
                     showMiuixInfo(
@@ -164,12 +169,6 @@ object UpdatePrompt {
                     )
                 }
             }
-        }
-    }
-
-    private fun openUrl(context: Context, url: String) {
-        runCatching {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         }
     }
 }

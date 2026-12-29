@@ -104,6 +104,8 @@ fun GradesScreen(
         if (!cached.isNullOrEmpty()) {
             semesters = cached
             selectedTerm = pickTerm(cached)
+            // 把按日期算出的学期写回，清掉历史残留的旧学期选择
+            if (selectedTerm.isNotEmpty()) Session.gradesTerm = selectedTerm
             loadScores(selectedTerm, network = false)
         }
         try {
@@ -112,6 +114,7 @@ fun GradesScreen(
             val term = pickTerm(fresh)
             if (term.isNotEmpty()) {
                 selectedTerm = term
+                Session.gradesTerm = term
                 loadScores(term, network = false)
             }
         } catch (e: Exception) {
@@ -234,15 +237,34 @@ fun GradesScreen(
     }
 }
 
-/** 上次选择 → 当前学期 → 第一项 */
-private fun pickTerm(list: List<GradeSemester>): String {
-    val saved = Session.gradesTerm
-    val current = list.firstOrNull { it.isCurrent }?.id
-    return when {
-        saved.isNotEmpty() && list.any { it.id == saved } -> saved
-        !current.isNullOrEmpty() -> current
-        else -> list.firstOrNull()?.id.orEmpty()
+/**
+ * 按当前日期推算「应当展示的学期」ID，格式 `YYYY-(YYYY+1)-1` / `(YYYY-1)-YYYY-2`。
+ *
+ * 学校学期口径：第 1 学期为 9 月～次年 1 月，第 2 学期为 2 月～8 月。
+ * 例：2026-12-29 → `2026-2027-1`；2027-01-10 → `2026-2027-1`；
+ * 2026-03-01 → `2025-2026-2`；2026-09-01 → `2026-2027-1`。
+ *
+ * 第一百二十一轮：以前默认优先读 `Session.gradesTerm`（上次手动选的学期，永久落盘），
+ * 只要用户曾经选过一次旧学期，以后无论日期怎么走都会固定停在那学期；
+ * 服务端 `isCurrent` 也只是次选。现在改为**按日期推算优先**，
+ * 进入成绩页就跟随当下日期展示对应学期，不再被历史选择固定。
+ */
+internal fun currentTermByDate(now: java.time.LocalDate = java.time.LocalDate.now()): String {
+    val year = now.year
+    return when (now.monthValue) {
+        in 9..12 -> "$year-${year + 1}-1"
+        1 -> "${year - 1}-$year-1"
+        else -> "${year - 1}-$year-2"
     }
+}
+
+/** 日期推算的学期 → 服务端标记的当前学期 → 第一项 */
+private fun pickTerm(list: List<GradeSemester>): String {
+    if (list.isEmpty()) return ""
+    val expected = currentTermByDate()
+    list.firstOrNull { it.id == expected }?.id?.takeIf { it.isNotBlank() }?.let { return it }
+    list.firstOrNull { it.isCurrent }?.id?.takeIf { it.isNotBlank() }?.let { return it }
+    return list.firstOrNull()?.id.orEmpty()
 }
 
 /** 本学期没有成绩时的提示卡（统计卡仍在它上面，见调用处注释） */

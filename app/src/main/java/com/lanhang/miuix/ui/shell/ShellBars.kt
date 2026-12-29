@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import com.lanhang.miuix.R
 import com.lanhang.miuix.ui.miuix.LanhangIcons
+import com.lanhang.miuix.ui.miuix.NexioStyle
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.NavigationBar
@@ -240,7 +241,8 @@ private fun TopBar(
             .fillMaxWidth()
             .statusBarsPadding()
             .height(barHeight)
-            .background(MiuixTheme.colorScheme.background)
+            // 第 122 轮：顶栏接入 NexioUI 四档材质（Soft/Liquid/Frosted 半透明玻璃，None 实色）
+            .background(MiuixTheme.colorScheme.background.copy(alpha = NexioStyle.barAlpha))
             .graphicsLayer { clip = true }
     ) {
         val totalW = with(density) { maxWidth.toPx() }

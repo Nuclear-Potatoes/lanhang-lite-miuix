@@ -2,11 +2,13 @@ package com.lanhang.miuix.ui.miuix
 
 import android.content.Context
 import android.content.res.Configuration
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.navigationevent.NavigationEventDispatcher
 import androidx.navigationevent.NavigationEventDispatcherOwner
@@ -77,10 +79,9 @@ fun LanhangMiuixTheme(
 ) {
     val colors = remember(darkTheme) {
         if (darkTheme) {
-            // 2026-10-29 用户要求深色配色：所有顶栏与工作圈内容区都是纯黑（不是灰），
-            // 只有评论区是灰。顶栏(ShellBars)与页面内容区都用 colorScheme.background，
-            // 评论区用 surfaceContainerHigh —— 所以 background=纯黑、surfaceContainerHigh=灰，
-            // 就把「顶栏/内容区纯黑 + 评论区灰」一次铺到位。
+            // 第 122 轮：语义色板对齐 NexioUI NexioDarkColorScheme（outline / dividerLine /
+            // onBackground / onSurface 等），同时保留用户 2026-10-29 要求的「顶栏与内容区纯黑、
+            // 评论区灰」和 2026-10-27 要求的深色高亮主色 #4C8DFF。
             darkColorScheme(
                 primary = DarkPrimary,
                 onPrimary = Color.White,
@@ -89,19 +90,37 @@ fun LanhangMiuixTheme(
                 primaryContainer = DarkPrimaryContainer,
                 onPrimaryContainer = DarkOnPrimaryContainer,
                 background = Color.Black,
+                onBackground = Color(0xE6FFFFFF),
+                surface = Color(0xFF242424),
+                onSurface = Color(0xFFF2F2F2),
                 surfaceContainerHigh = Color(0xFF242424),
                 surfaceContainerHighest = Color(0xFF2D2D2D),
+                outline = Color(0xFF404040),
+                dividerLine = Color.White.copy(alpha = 0.10f),
             )
         } else {
-            // 2026-10-29 用户要求浅色配色：所有顶栏与工作圈内容区都是淡灰（彼此一致），
-            // 评论区比淡灰更深一档以拉出对比度。同样是 background=淡灰、surfaceContainerHigh=更深灰。
+            // 第 122 轮：浅色主色对齐 NexioLightColorScheme.primary (#3482FF)、
+            // outline / dividerLine 对齐 Nexio；保留用户 2026-10-29 要求的
+            // background=淡灰、surfaceContainerHigh=更深灰。
             lightColorScheme(
+                primary = Color(0xFF3482FF),
+                onPrimary = Color.White,
+                primaryVariant = Color(0xFF5D9BFF),
+                onPrimaryVariant = Color.White,
+                primaryContainer = Color(0xFFEAF2FF),
+                onPrimaryContainer = Color(0xFF3482FF),
                 background = Color(0xFFF5F5F5),
+                onBackground = Color.Black,
+                surface = Color(0xFFF4F4F4),
+                onSurface = Color.Black,
                 surfaceContainerHigh = Color(0xFFE4E4E4),
                 surfaceContainerHighest = Color(0xFFDCDCDC),
+                outline = Color(0xFFD9D9D9),
+                dividerLine = Color.Black.copy(alpha = 0.06f),
             )
         }
     }
+    SideEffect { NexioStyle.syncPressTint(colors.onSurface) }
     // Miuix 的 OverlayDialog 内部用 NavigationBackHandler 接返回键；Fragment 里的 ComposeView
     // 拿不到 navigation-event 宿主（androidx.activity 1.9 的 ComponentActivity 不实现这个 owner），
     // 不补就会抛 "No NavigationEventDispatcher was provided via LocalNavigationEventDispatcherOwner"
@@ -117,7 +136,10 @@ fun LanhangMiuixTheme(
             // 而 MiuixTheme 自己不提供它 —— 任何没写 tint/color 的 Icon / Text 都拿黑，
             // 浅色主题下看不出来，深色主题下就是「黑色图标压黑底」。
             // 用户反馈的「顶栏返回键 / 首页键和背景融在一起」就是它。这里统一兜住。
-            CompositionLocalProvider(LocalContentColor provides colors.onBackground) {
+            CompositionLocalProvider(
+                LocalContentColor provides colors.onBackground,
+                LocalIndication provides NexioIndication,
+            ) {
                 content()
             }
         }

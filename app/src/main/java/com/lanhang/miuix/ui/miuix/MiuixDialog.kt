@@ -253,7 +253,7 @@ private fun DialogCardBody(spec: MiuixDialogSpec, dismiss: () -> Unit) {
                             modifier = Modifier
                                 .weight(1f)
                                 .height(46.dp)
-                                .clip(androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
+                                .continuousClip(16.dp)
                                 .background(
                                     if (isPrimary) scheme.primary
                                     else scheme.onSurfaceVariantSummary.copy(alpha = 0.10f)
@@ -435,9 +435,21 @@ fun rememberDialogCornerDp(): Dp {
 /** 对话框卡片外壳：所有弹窗共用这一个（圆角 / 底色 / 宽度） */
 @Composable
 fun MiuixDialogCard(content: @Composable () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = rememberDialogCornerDp(),
+    // 第 122 轮：按 NexioUI 规范改用 G2 连续圆角，并接入四档材质（底色 alpha +
+    // COUI 方向光高光描边）。底色与 Miuix Card 默认一致（surfaceContainer）。
+    val corner = rememberDialogCornerDp()
+    val shape = com.lanhang.miuix.ui.miuix.g2.ContinuousRoundedRectangle(corner)
+    val bg = MiuixTheme.colorScheme.surfaceContainer.copy(alpha = NexioStyle.dialogAlpha)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(bg)
+            .border(
+                width = 1.dp,
+                color = NexioStyle.highlightColor.copy(alpha = NexioStyle.glassHighlight),
+                shape = shape,
+            ),
     ) { content() }
 }
 
@@ -571,7 +583,7 @@ fun showMiuixInput(
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .height(46.dp)
-                                                .clip(androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
+                                                .continuousClip(16.dp)
                                                 .background(scheme.onSurfaceVariantSummary.copy(alpha = 0.10f))
                                                 .clickable { dismissAnimated() },
                                             contentAlignment = Alignment.Center,
@@ -587,7 +599,7 @@ fun showMiuixInput(
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .height(46.dp)
-                                                .clip(androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
+                                                .continuousClip(16.dp)
                                                 .background(scheme.primary)
                                                 .clickable {
                                                     val body = text.trim()

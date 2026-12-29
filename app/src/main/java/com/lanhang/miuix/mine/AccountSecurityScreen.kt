@@ -34,6 +34,8 @@ import com.lanhang.miuix.session.Session
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.lanhang.miuix.ui.miuix.NexioSettingCard
+import com.lanhang.miuix.ui.miuix.NexioSectionLabel
 
 /**
  * 学校统一身份认证里的「修改密码」页。
@@ -68,8 +70,8 @@ fun AccountSecurityScreen(
         contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
     ) {
         item("security") {
-            SmallTitle(stringResource(R.string.account_security_section))
-            Card(modifier = Modifier.padding(horizontal = 12.dp)) {
+            NexioSectionLabel(stringResource(R.string.account_security_section))
+            NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                 AccountRow(
                     title = stringResource(R.string.account_change_password),
                     summary = stringResource(R.string.account_change_password_summary),
@@ -89,7 +91,6 @@ fun AccountSecurityScreen(
                         }
                     },
                 )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 AccountRow(
                     title = stringResource(R.string.account_change_mobile),
                     summary = stringResource(R.string.account_change_mobile_summary),
@@ -112,8 +113,8 @@ fun AccountSecurityScreen(
             }
         }
         item("privacy") {
-            SmallTitle(stringResource(R.string.account_privacy_section))
-            Card(modifier = Modifier.padding(horizontal = 12.dp)) {
+            NexioSectionLabel(stringResource(R.string.account_privacy_section))
+            NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                 AccountRow(
                     title = stringResource(R.string.privacy_control_title),
                     summary = stringResource(R.string.privacy_control_summary),

@@ -210,6 +210,13 @@ class MineFragment : Fragment() {
             onOpenOtherProfile = { id -> openOtherProfile(id) },
             onOpenMoments = { feedId -> (activity as? MainActivity)?.openMomentsFeed(feedId, fromMessages = true) },
                     onTheme = { showThemeDialog() },
+                    onThemePreset = { dark ->
+                        val mode = if (dark) "dark" else "light"
+                        Session.themeMode = mode
+                        applyTheme(mode)
+                        render()
+                    },
+                    onMaterial = { showMaterialDialog() },
                     onLanguage = { showLanguageDialog() },
                     onExport = { showExportSchedule() },
                     onDiagnostics = { showDiagnostics() },
@@ -290,6 +297,7 @@ class MineFragment : Fragment() {
         uiState = uiState.copy(
             page = stack.last().page,
             themeLabel = currentThemeLabel(),
+            materialLabel = currentMaterialLabel(),
             languageLabel = currentLanguageLabel(),
             account = Session.name.ifEmpty { Session.username }.ifEmpty { "--" },
             version = version,
@@ -786,6 +794,31 @@ class MineFragment : Fragment() {
         themeOptions.firstOrNull { it.first == Session.themeMode }
             ?.let { getString(it.second) }
             ?: getString(R.string.settings_theme_system)
+
+    /** 第 122 轮：跟随 NexioUI 四档材质的当前档位文案 */
+    private fun materialLabel(level: com.lanhang.miuix.ui.miuix.NexioMaterialLevel): String =
+        if (java.util.Locale.getDefault().language == "zh") level.labelZh else level.labelEn
+
+    private fun currentMaterialLabel(): String =
+        materialLabel(com.lanhang.miuix.ui.miuix.NexioStyle.level)
+
+    private fun showMaterialDialog() {
+        val levels = com.lanhang.miuix.ui.miuix.NexioMaterialLevel.entries
+        val labels = levels.map { materialLabel(it) }
+        val checked = levels.indexOf(com.lanhang.miuix.ui.miuix.NexioStyle.level).coerceAtLeast(0)
+        showMiuixPicker(
+            requireActivity(),
+            title = getString(R.string.settings_material_title),
+            items = labels,
+            selectedIndex = checked,
+            cancelText = getString(R.string.schedule_export_cancel),
+            onPick = { which ->
+                val picked = levels.getOrNull(which) ?: return@showMiuixPicker
+                com.lanhang.miuix.ui.miuix.NexioStyle.apply(picked)
+                render()
+            },
+        )
+    }
 
     private fun showThemeDialog() {
         val labels = themeOptions.map { getString(it.second) }

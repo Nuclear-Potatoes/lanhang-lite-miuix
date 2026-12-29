@@ -65,6 +65,7 @@
     <string name="settings_export_schedule">Export schedule</string>
     <string name="settings_export_schedule_subtitle">Save as a calendar or spreadsheet file, or share as text</string>
     <string name="settings_appearance">Appearance</string>
+    <string name="settings_search_hint">Search settings</string>
     <string name="settings_theme">Theme</string>
     <string name="settings_tools_summary">Export to ICS, CSV or text</string>
     <string name="settings_about_app">Lanhang Lite</string>
@@ -76,6 +77,8 @@
     <string name="settings_diagnostics_subtitle">Review recent errors and share them</string>
     <string name="settings_footer">Lanhang Lite · A third-party lightweight client for NCHU</string>
     <string name="settings_theme_title">Theme</string>
+    <string name="settings_material_title">Surface material</string>
+    <string name="settings_material_summary">Glass and press feedback style</string>
     <string name="settings_theme_light">Light</string>
     <string name="settings_theme_dark">Dark</string>
     <string name="settings_theme_system">System default</string>
@@ -776,6 +779,8 @@
     <string name="settings_check_update_latest_message">You\'re on the latest version (%1$s).</string>
     <string name="settings_check_update_failed">Check failed</string>
     <string name="settings_check_update_failed_message">Check failed: %1$s</string>
+    <string name="settings_update_downloading">Downloading update package…</string>
+    <string name="settings_update_download_failed">Download failed: %1$s</string>
 
     <string name="moments_show_original">View original</string>
     <string name="moments_publish_images">Photos</string>

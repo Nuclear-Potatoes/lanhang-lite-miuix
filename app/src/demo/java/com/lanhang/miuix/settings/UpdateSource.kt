@@ -14,4 +14,6 @@ object UpdateSource {
     const val REPO: String = "Nuclear-Potatoes/lanhang-lite-miuix"
 
     const val TOKEN: String = ""
+
+    fun apiUrl(url: String): String = url
 }

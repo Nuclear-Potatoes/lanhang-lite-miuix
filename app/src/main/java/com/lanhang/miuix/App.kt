@@ -110,6 +110,7 @@ class App : Application() {
     private fun applyTheme() {
         // 进程级主题状态同步一份：Compose 层读 ThemeState.isDark，不再依赖 Activity configuration
         com.lanhang.miuix.ui.miuix.ThemeState.applyMode(Session.themeMode)
+        com.lanhang.miuix.ui.miuix.NexioStyle.init()
         androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(
             when (Session.themeMode) {
                 "light" -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -37,8 +38,6 @@ import com.lanhang.miuix.ui.miuix.ActionRow
 import com.lanhang.miuix.ui.miuix.SettingRow
 import com.lanhang.miuix.ui.miuix.SettingSwitchRow
 import com.lanhang.miuix.R
-import com.lanhang.miuix.moments.FilterDivider
-import com.lanhang.miuix.moments.FilterSectionLabel
 import com.lanhang.miuix.ui.miuix.pressableRow
 import com.lanhang.miuix.ui.miuix.showMiuixPicker
 import top.yukonga.miuix.kmp.basic.Card
@@ -49,6 +48,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import com.lanhang.miuix.ui.miuix.NexioPrimaryButton
+import com.lanhang.miuix.ui.miuix.NexioSettingCard
+import com.lanhang.miuix.ui.miuix.NexioSectionLabel
 
 /**
  * 设置 → 课表 → 上课提醒。
@@ -162,8 +164,8 @@ fun ClassReminderScreen(
         contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
     ) {
         item("switch") {
-            FilterSectionLabel(stringResource(R.string.class_reminder_section_main))
-            Card(modifier = Modifier.padding(horizontal = 12.dp)) {
+            NexioSectionLabel(stringResource(R.string.class_reminder_section_main))
+            NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                 SwitchLine(
                     title = stringResource(R.string.class_reminder_title),
                     summary = ClassReminderStore.summary(context),
@@ -179,7 +181,7 @@ fun ClassReminderScreen(
 
         if (enabled && !canNotify) {
             item("notifyWarning") {
-                Card(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                     Column(Modifier.padding(vertical = 4.dp)) {
                         ActionRow(
                             title = stringResource(R.string.class_reminder_no_permission),
@@ -193,10 +195,10 @@ fun ClassReminderScreen(
 
         // ---------------- 提醒：只留一行摘要，档位进二级页 ----------------
         item("remindLabel") {
-            FilterSectionLabel(stringResource(R.string.class_reminder_section_advance))
+            NexioSectionLabel(stringResource(R.string.class_reminder_section_advance))
         }
         item("remind") {
-            Card(modifier = Modifier.padding(horizontal = 12.dp)) {
+            NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                 ValueRow(
                     title = stringResource(R.string.class_reminder_advance_title),
                     value = advanceLabelText(advance),
@@ -217,10 +219,10 @@ fun ClassReminderScreen(
         }
 
         item("nextLabel") {
-            FilterSectionLabel(stringResource(R.string.class_reminder_section_next))
+            NexioSectionLabel(stringResource(R.string.class_reminder_section_next))
         }
         item("next") {
-            Card(modifier = Modifier.padding(horizontal = 12.dp)) {
+            NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 13.dp)) {
                     if (next == null) {
                         Text(
@@ -252,10 +254,10 @@ fun ClassReminderScreen(
 
         // ---------------- 课中提醒 ----------------
         item("inClassLabel") {
-            FilterSectionLabel(stringResource(R.string.class_reminder_section_in_class))
+            NexioSectionLabel(stringResource(R.string.class_reminder_section_in_class))
         }
         item("inClass") {
-            Card(modifier = Modifier.padding(horizontal = 12.dp)) {
+            NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                 SwitchLine(
                     title = stringResource(R.string.class_reminder_in_class),
                     summary = stringResource(R.string.class_reminder_in_class_summary),
@@ -267,7 +269,6 @@ fun ClassReminderScreen(
                     },
                 )
                 if (inClassOn) {
-                    FilterDivider()
                     ValueRow(
                         title = stringResource(R.string.class_reminder_timing),
                         value = timingLabelText(inClassFull, beforeEnd),
@@ -298,10 +299,10 @@ fun ClassReminderScreen(
 
         // ---------------- 次日课程提醒 ----------------
         item("nextDayLabel") {
-            FilterSectionLabel(stringResource(R.string.class_reminder_section_next_day))
+            NexioSectionLabel(stringResource(R.string.class_reminder_section_next_day))
         }
         item("nextDay") {
-            Card(modifier = Modifier.padding(horizontal = 12.dp)) {
+            NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                 SwitchLine(
                     title = stringResource(R.string.class_reminder_next_day),
                     summary = stringResource(R.string.class_reminder_next_day_summary),
@@ -314,7 +315,6 @@ fun ClassReminderScreen(
                     },
                 )
                 if (nextDayOn) {
-                    FilterDivider()
                     ValueRow(
                         title = stringResource(R.string.class_reminder_next_day_time),
                         value = stringResource(
@@ -340,10 +340,10 @@ fun ClassReminderScreen(
 
         // ---------------- 上课勿扰 ----------------
         item("dndLabel") {
-            FilterSectionLabel(stringResource(R.string.class_reminder_section_dnd))
+            NexioSectionLabel(stringResource(R.string.class_reminder_section_dnd))
         }
         item("dnd") {
-            Card(modifier = Modifier.padding(horizontal = 12.dp)) {
+            NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                 SwitchLine(
                     title = stringResource(R.string.class_reminder_dnd),
                     summary = if (dndOk) {
@@ -360,14 +360,12 @@ fun ClassReminderScreen(
                     },
                 )
                 if (!dndOk) {
-                    FilterDivider()
                     ActionRow(
                         title = stringResource(R.string.class_reminder_dnd_perm),
                         action = stringResource(R.string.class_reminder_dnd_open),
                         onClick = { ClassDnd.openSettings(context) },
                     )
                 } else if (autoDndOn) {
-                    FilterDivider()
                     ValueRow(
                         title = stringResource(R.string.class_reminder_dnd_level),
                         value = dndLabelText(dndLevel),
@@ -390,10 +388,10 @@ fun ClassReminderScreen(
         // ---------------- 超级岛 ----------------
         if (islandSupported) {
             item("islandLabel") {
-                FilterSectionLabel(stringResource(R.string.class_reminder_section_island))
+                NexioSectionLabel(stringResource(R.string.class_reminder_section_island))
             }
             item("island") {
-                Card(modifier = Modifier.padding(horizontal = 12.dp)) {
+                NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                     SwitchLine(
                         title = stringResource(R.string.class_reminder_island),
                         summary = stringResource(R.string.class_reminder_island_summary),
@@ -405,7 +403,6 @@ fun ClassReminderScreen(
                         },
                     )
                     if (islandOn) {
-                        FilterDivider()
                         ValueRow(
                             title = stringResource(R.string.class_reminder_island_left),
                             value = islandLeftLabelText(islandLeft),
@@ -421,7 +418,6 @@ fun ClassReminderScreen(
                                 }
                             },
                         )
-                        FilterDivider()
                         ValueRow(
                             title = stringResource(R.string.class_reminder_island_in_class_right),
                             value = inClassRightLabelText(inClassRight),
@@ -437,7 +433,6 @@ fun ClassReminderScreen(
                                 }
                             },
                         )
-                        FilterDivider()
                         ValueRow(
                             title = stringResource(R.string.class_reminder_thumb),
                             value = thumbLabelText(thumb),
@@ -453,7 +448,6 @@ fun ClassReminderScreen(
                                 }
                             },
                         )
-                        FilterDivider()
                         SwitchLine(
                             title = stringResource(R.string.class_reminder_island_aod),
                             summary = stringResource(R.string.class_reminder_island_aod_summary),
@@ -470,28 +464,25 @@ fun ClassReminderScreen(
 
         // ---------------- 权限 ----------------
         item("permLabel") {
-            FilterSectionLabel(stringResource(R.string.class_reminder_section_permission))
+            NexioSectionLabel(stringResource(R.string.class_reminder_section_permission))
         }
         item("perm") {
-            Card(modifier = Modifier.padding(horizontal = 12.dp)) {
+            NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                 PermRow(
                     title = stringResource(R.string.class_reminder_perm_notify),
                     granted = canNotify,
                     onClick = { context.openNotificationSettings() },
                 )
-                FilterDivider()
                 PermRow(
                     title = stringResource(R.string.class_reminder_perm_exact),
                     granted = exactOk,
                     onClick = { context.openExactAlarmSettings() },
                 )
-                FilterDivider()
                 PermRow(
                     title = stringResource(R.string.class_reminder_perm_dnd),
                     granted = dndOk,
                     onClick = { ClassDnd.openSettings(context) },
                 )
-                FilterDivider()
                 PermRow(
                     title = stringResource(R.string.class_reminder_perm_battery),
                     granted = batteryOk,
@@ -501,18 +492,20 @@ fun ClassReminderScreen(
         }
 
         item("test") {
-            Card(modifier = Modifier.padding(horizontal = 12.dp)) {
-                // 第六十九轮：提示文字降为卡片尾注，动作本身做成两行（右侧主题色动词）
+            // 第 124 轮：按 Nexio「课程提醒」复刻 —— 底部蓝色渐变胶囊主按钮
+            Column {
                 if (!exactOk) {
-                    ActionRow(
-                        title = stringResource(R.string.class_reminder_exact_perm),
-                        action = stringResource(R.string.class_reminder_open_settings),
-                        onClick = { context.openExactAlarmSettings() },
-                    )
+                    NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                        ActionRow(
+                            title = stringResource(R.string.class_reminder_exact_perm),
+                            action = stringResource(R.string.class_reminder_open_settings),
+                            onClick = { context.openExactAlarmSettings() },
+                        )
+                    }
                 }
-                ActionRow(
-                    title = stringResource(R.string.class_reminder_test),
-                    action = stringResource(R.string.class_reminder_test_action),
+                Spacer(Modifier.height(8.dp))
+                NexioPrimaryButton(
+                    text = stringResource(R.string.class_reminder_test_action),
                     onClick = { ClassReminder.scheduleTest(context) },
                 )
                 Text(
@@ -523,7 +516,10 @@ fun ClassReminderScreen(
                     },
                     style = MiuixTheme.textStyles.body2.copy(fontSize = 14.sp),
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 12.dp),
                 )
             }
         }

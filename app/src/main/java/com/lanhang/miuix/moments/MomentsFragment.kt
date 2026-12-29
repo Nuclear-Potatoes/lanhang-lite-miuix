@@ -91,6 +91,19 @@ private const val SEARCH_POOL_STEP = 200
 private const val SEARCH_PAGE_SIZE = 50
 
 /**
+ * 搜索池拉取详情时 `/feed/batch` 的分片大小（第一百二十轮）。
+ *
+ * 服务端只要批次里混进一条已被删除/隐藏的 feed，就整批返回业务错
+ * `rcq failed to rce`（第 117 轮已定位）。时间线里历史动态难免有删除的，
+ * 所以这里和 [com.lanhang.miuix.moments.DeletedFeedGuard] 一样拆成 10 条一片，
+ * 坏片跳过、不拖垮整页，避免搜索页反复弹「补充动态失败」。
+ */
+private const val SEARCH_BATCH_CHUNK = 10
+
+/** 连续多少页/分片失败就暂停本次补充（保留已攒到的池子，不无限刷错误请求） */
+private const val SEARCH_FAIL_LIMIT = 2
+
+/**
  * 工作圈宿主。视觉层换成 Compose + Miuix（见 [MomentsScreen]），
  * 这里只保留数据、翻页与增删改动作。
  */
@@ -386,7 +399,8 @@ class MomentsFragment : Fragment() {
                             onSearchMore = { continueSearch() },
                             onRetryPool = {
                                 searchPoolFailed = false
-                                ensureSearchPool()
+                                // 已有池子时从上次游标续搜，别从头再撞同一批坏片
+                                ensureSearchPool(continueFrom = searchPool.isNotEmpty())
                             },
                             query = searchQuery,
                             onQueryChange = { searchQuery = it },
@@ -859,41 +873,84 @@ class MomentsFragment : Fragment() {
         searchPoolLoading = true
         searchPoolFailed = false
         searchPoolJob = viewLifecycleOwner.lifecycleScope.launch {
+            val acc = LinkedHashMap<String, MomentItem>()
+            // 「继续搜索」要从已有池子接着往前翻，不能从头再拉一遍
+            if (continueFrom) {
+                searchPool.forEach { it.feed.feed_id?.let { id -> acc[id] = it } }
+            }
+            // 动态流已经拿到过的先入池：一进搜索页就立刻能搜出结果
+            items.forEach { it.feed.feed_id?.let { id -> acc[id] = it } }
+            if (acc.isNotEmpty()) searchPool = acc.values.toList()
+            var cursor: String? = if (continueFrom) searchPoolCursor else null
+            var consecutiveFailures = 0
+            var lastError: Throwable? = null
             try {
-                val acc = LinkedHashMap<String, MomentItem>()
-                // 「继续搜索」要从已有池子接着往前翻，不能从头再拉一遍
-                if (continueFrom) {
-                    searchPool.forEach { it.feed.feed_id?.let { id -> acc[id] = it } }
-                }
-                // 动态流已经拿到过的先入池：一进搜索页就立刻能搜出结果
-                items.forEach { it.feed.feed_id?.let { id -> acc[id] = it } }
-                if (acc.isNotEmpty()) searchPool = acc.values.toList()
-                var cursor: String? = if (continueFrom) searchPoolCursor else null
                 while (acc.size < searchPoolLimit) {
-                    val page = withContext(Dispatchers.IO) {
-                        val ids = MomentsApi.getTimeLine(cursor, SEARCH_PAGE_SIZE)
-                        val feeds = MomentsApi.getFeeds(ids)
+                    // 时间线 id 与详情分批请求：任何一批单独失败都不再让整页/整池崩掉
+                    val ids = withContext(Dispatchers.IO) {
+                        runCatching { MomentsApi.getTimeLine(cursor, SEARCH_PAGE_SIZE) }
+                    }
+                    val idList = ids.getOrNull()
+                    if (ids.isFailure) {
+                        lastError = ids.exceptionOrNull()
+                        consecutiveFailures++
+                        Diagnostics.record(
+                            AppContext.instance,
+                            AppContext.instance.getString(R.string.moments_tag_load),
+                            lastError!!,
+                        )
+                        if (consecutiveFailures >= SEARCH_FAIL_LIMIT) break
+                        continue
+                    }
+                    if (idList.isNullOrEmpty()) {
+                        searchPoolEnded = true
+                        searchPoolFull = false
+                        break
+                    }
+                    // 游标立即推进：即使详情里有坏片，重试也不会反复撞同一批 id
+                    cursor = idList.lastOrNull() ?: cursor
+                    searchPoolCursor = cursor
+                    var added = 0
+                    var chunkFailed = false
+                    idList.chunked(SEARCH_BATCH_CHUNK).forEach { chunk ->
+                        val fetched = withContext(Dispatchers.IO) {
+                            runCatching { MomentsApi.getFeeds(chunk) }
+                        }
+                        val feeds = fetched.getOrNull()
+                        if (fetched.isFailure) {
+                            // 这一片里有已删除的动态导致服务端整批报错：跳过它，继续下一片
+                            chunkFailed = true
+                            lastError = fetched.exceptionOrNull()
+                            return@forEach
+                        }
+                        if (feeds.isNullOrEmpty()) return@forEach
                         val userIds = feeds.flatMap { f ->
                             listOfNotNull(f.user_id) +
                                 (f.likes?.mapNotNull { it.user_id } ?: emptyList()) +
                                 (f.comments?.mapNotNull { it.user_id } ?: emptyList())
                         }
-                        UserInfoCache.resolve(userIds)
-                        feeds
+                        runCatching {
+                            withContext(Dispatchers.IO) { UserInfoCache.resolve(userIds) }
+                        }
+                        feeds.forEach { f ->
+                            val id = f.feed_id
+                            if (id != null && acc.put(id, MomentItem(f)) == null) added++
+                        }
                     }
-                    if (page.isEmpty()) {
-                        searchPoolEnded = true
-                        searchPoolFull = false
-                        break
-                    }
-                    var added = 0
-                    page.forEach { f ->
-                        val id = f.feed_id
-                        if (id != null && acc.put(id, MomentItem(f)) == null) added++
-                    }
-                    cursor = page.lastOrNull()?.feed_id ?: cursor
-                    searchPoolCursor = cursor
                     searchPool = acc.values.toList()
+                    if (chunkFailed) {
+                        consecutiveFailures++
+                        lastError?.let {
+                            Diagnostics.record(
+                                AppContext.instance,
+                                AppContext.instance.getString(R.string.moments_tag_load),
+                                it,
+                            )
+                        }
+                        if (consecutiveFailures >= SEARCH_FAIL_LIMIT) break
+                    } else {
+                        consecutiveFailures = 0
+                    }
                     if (added == 0) {
                         searchPoolEnded = true
                         searchPoolFull = false
@@ -905,14 +962,16 @@ class MomentsFragment : Fragment() {
                     // 这里是「被上限截断」，不是真到底：给「点我继续搜索」留入口
                     searchPoolFull = true
                 }
+                // 第一百二十轮：只有一条都没补到时才弹重试提示。已经攒到内容就不打扰用户，
+                // 坏片只是让搜索范围少几条，而不是整个搜索页报「补充动态失败」。
+                if (acc.isEmpty() && lastError != null) {
+                    searchPoolFailed = true
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
-            } catch (e: ApiException) {
-                Diagnostics.record(AppContext.instance, AppContext.instance.getString(R.string.moments_tag_load), e)
-                searchPoolFailed = true
             } catch (t: Throwable) {
                 Diagnostics.record(AppContext.instance, AppContext.instance.getString(R.string.moments_tag_load), t)
-                searchPoolFailed = true
+                if (acc.isEmpty()) searchPoolFailed = true
             } finally {
                 searchPoolLoading = false
             }

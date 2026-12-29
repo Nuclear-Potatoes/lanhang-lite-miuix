@@ -15,4 +15,7 @@ object UpdateSource {
     const val REPO: String = "Nuclear-Potatoes/lanhang-lite-miuix"
 
     const val TOKEN: String = ""
+
+    /** 公开仓库直连，无需中转 */
+    fun apiUrl(url: String): String = url
 }

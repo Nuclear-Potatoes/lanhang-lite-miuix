@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.lanhang.miuix.R
 import com.lanhang.miuix.im.ImSupport
 import com.lanhang.miuix.moments.CommentEntry
@@ -57,6 +58,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.lanhang.miuix.ui.miuix.LanhangAvatar
 import com.lanhang.miuix.ui.miuix.LanhangIcons
+import com.lanhang.miuix.ui.miuix.g2.ContinuousRoundedRectangle
+import com.lanhang.miuix.ui.miuix.NexioSectionLabel
+import com.lanhang.miuix.ui.miuix.NexioSettingCard
+import com.lanhang.miuix.ui.miuix.NexioSettingSearchBar
+import com.lanhang.miuix.ui.miuix.NexioThemePreviewCards
+import com.lanhang.miuix.ui.miuix.NexioUpdateHeroCard
+import com.lanhang.miuix.ui.miuix.SettingRow
 import com.lanhang.miuix.ui.miuix.MiuiNavStack
 import com.lanhang.miuix.ui.miuix.rememberPageListStates
 import com.lanhang.miuix.ui.miuix.showMiuixConfirm
@@ -75,7 +83,12 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Album
 import top.yukonga.miuix.kmp.icon.extended.ChevronForward
+import top.yukonga.miuix.kmp.icon.extended.Close
+import top.yukonga.miuix.kmp.icon.extended.Community
+import top.yukonga.miuix.kmp.icon.extended.ContactsCircle
+import top.yukonga.miuix.kmp.icon.extended.GridView
 import top.yukonga.miuix.kmp.icon.extended.Info
+import top.yukonga.miuix.kmp.icon.extended.Weeks
 import top.yukonga.miuix.kmp.icon.extended.Scan
 import top.yukonga.miuix.kmp.icon.extended.Settings
 import top.yukonga.miuix.kmp.icon.extended.Tasks
@@ -186,6 +199,7 @@ data class MineUiState(
     val version: String = "--",
     val proto: String = "--",
     val themeLabel: String = "",
+    val materialLabel: String = "",
     val languageLabel: String = "",
     // 身份码
     val idCard: IdCardUiState = IdCardUiState(),
@@ -254,6 +268,8 @@ fun MineScreen(
     /** 消息里点某条互动 → 切到工作圈 */
     onOpenMoments: (String) -> Unit,
     onTheme: () -> Unit,
+    onThemePreset: (Boolean) -> Unit = {},
+    onMaterial: () -> Unit,
     onLanguage: () -> Unit,
     onExport: () -> Unit,
     onDebugSchedule: () -> Unit,
@@ -285,6 +301,8 @@ fun MineScreen(
     // 因为 AnimatedContent 只组合当前那一页，离开时整棵子树被销毁，页面里的
     // rememberLazyListState() 跟着没了。key 用 MinePage 编号，同一页每次进来都取回自己那份。
     val pageLists = rememberPageListStates("mine")
+    // 第 124 轮：设置目录页搜索框（按标题/副标题过滤分组行）
+    var settingsQuery by remember { mutableStateOf("") }
 
     // 2026-11-03 第六十轮（用户第 3 条）：检查更新的状态放在这一层，**不放进「关于」页的 item**。
     // LazyColumn 的 item 滚出屏幕就会被回收，正在查的时候滑下去再滑回来，
@@ -523,6 +541,8 @@ fun MineScreen(
                     when (page) {
                         MinePage.SETTINGS -> settingsDirectoryItems(
                             state = state,
+                            query = settingsQuery,
+                            onQueryChange = { settingsQuery = it },
                             onOpenAppearance = onOpenAppearance,
                             onOpenTools = onOpenTools,
                             onOpenMomentsFilter = onOpenMomentsFilter,
@@ -537,6 +557,8 @@ fun MineScreen(
                         MinePage.APPEARANCE -> settingsAppearanceItems(
                             state = state,
                             onTheme = onTheme,
+                            onThemePreset = onThemePreset,
+                            onMaterial = onMaterial,
                             onLanguage = onLanguage,
                         )
 
@@ -613,10 +635,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mineRootItems(
     onAvatarChanged: () -> Unit,
 ) {
     item("header") {
-        Card(
+        NexioSettingCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(horizontal = 16.dp, vertical = 6.dp),
         ) {
             Row(
                 modifier = Modifier
@@ -651,7 +673,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mineRootItems(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = state.name.ifBlank { stringResource(R.string.mine_guest) },
-                        style = MiuixTheme.textStyles.title2,
+                        style = MiuixTheme.textStyles.title3.copy(
+                            fontWeight = FontWeight.Medium,
+                        ),
                         color = MiuixTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -689,7 +713,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mineRootItems(
 
     // 2026-10-26 第六轮：底栏的「成绩」降到这里（底栏那个位置换成「工作」办事大厅）
     item("grades") {
-        Card(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+        NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
             MineRow(
                 icon = MiuixIcons.Notes,
                 tint = accentColor(Color(0xFF3B7DD8)),
@@ -701,7 +725,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mineRootItems(
     }
 
     item("contactsMessages") {
-        Card(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+        NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
             // 通讯录 / 私信只在部分变体可见；「消息」（工作圈互动）三个版本都保留
             if (ImSupport.CONTACTS_ENABLED) {
                 MineRow(
@@ -711,7 +735,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mineRootItems(
                     summary = stringResource(R.string.mine_contacts_summary),
                     onClick = onOpenContacts,
                 )
-                HorizontalDivider(modifier = Modifier.padding(start = 62.dp, end = 16.dp))
             }
             MineRow(
                 icon = LanhangIcons.Message,
@@ -722,7 +745,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mineRootItems(
                 onClick = onOpenMessages,
             )
             if (ImSupport.ENABLED) {
-                HorizontalDivider(modifier = Modifier.padding(start = 62.dp, end = 16.dp))
                 MineRow(
                     icon = LanhangIcons.Bolt,
                     tint = accentColor(Color(0xFF3E9C63)),
@@ -735,7 +757,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mineRootItems(
     }
 
     item("idAlbum") {
-        Card(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+        NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
             MineRow(
                 icon = MiuixIcons.Scan,
                 tint = accentColor(Color(0xFF8A63D2)),
@@ -743,7 +765,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mineRootItems(
                 summary = stringResource(R.string.mine_idcard_summary),
                 onClick = onOpenIdCard,
             )
-            HorizontalDivider(modifier = Modifier.padding(start = 62.dp, end = 16.dp))
             MineRow(
                 icon = MiuixIcons.Album,
                 tint = accentColor(Color(0xFFE8894A)),
@@ -755,7 +776,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mineRootItems(
     }
 
     item("settingsAbout") {
-        Card(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+        NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
             MineRow(
                 icon = MiuixIcons.Settings,
                 tint = accentColor(Color(0xFF6E7B8B)),
@@ -763,7 +784,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mineRootItems(
                 summary = null,
                 onClick = onOpenSettings,
             )
-            HorizontalDivider(modifier = Modifier.padding(start = 62.dp, end = 16.dp))
             MineRow(
                 icon = MiuixIcons.Info,
                 tint = accentColor(Color(0xFF2FA39A)),
@@ -804,10 +824,11 @@ private fun MineRow(
             .padding(horizontal = 16.dp, vertical = 15.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // 第 125 轮：图标块与设置页 NexioIconTile 共用 G2 9dp 连续圆角 + 14% 浅彩底 + 19dp 彩色线性图标
         Box(
             modifier = Modifier
                 .size(30.dp)
-                .clip(RoundedCornerShape(9.dp))
+                .clip(ContinuousRoundedRectangle(9.dp))
                 .background(tint.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center,
         ) {
@@ -822,7 +843,10 @@ private fun MineRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MiuixTheme.textStyles.body1,
+                style = MiuixTheme.textStyles.body1.copy(
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
                 color = MiuixTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -834,7 +858,7 @@ private fun MineRow(
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 1.dp),
+                    modifier = Modifier.padding(top = 2.dp),
                 )
             }
         }
@@ -853,7 +877,7 @@ private fun MineRow(
         Icon(
             imageVector = MiuixIcons.ChevronForward,
             contentDescription = null,
-            tint = MiuixTheme.colorScheme.onBackgroundVariant,
+            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             modifier = Modifier.size(20.dp),
         )
     }
@@ -863,6 +887,8 @@ private fun MineRow(
 
 private fun androidx.compose.foundation.lazy.LazyListScope.settingsDirectoryItems(
     state: MineUiState,
+    query: String,
+    onQueryChange: (String) -> Unit,
     onOpenAppearance: () -> Unit,
     onOpenTools: () -> Unit,
     onOpenMomentsFilter: () -> Unit,
@@ -872,74 +898,118 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsDirectoryItem
     onOpenPrivacyControl: () -> Unit,
     onLogout: () -> Unit,
 ) {
-    // 第二十四轮：**设置里不再放「关于」入口**（用户要求），关于只在「我的」首页有入口；
-    // 这一页的每一行都走同一个 [SettingRow]，行高 / 字号 / 分隔线完全一致。
+    // 第 124 轮：按 Nexio 设置主页复刻 —— 胶囊搜索栏 + 彩色图标块 + 无分隔线分组卡片
+    fun hit(vararg texts: String?): Boolean =
+        query.isBlank() || texts.any { !it.isNullOrBlank() && it.contains(query, ignoreCase = true) }
+
+    item("search") {
+        NexioSettingSearchBar(
+            query = query,
+            onQueryChange = onQueryChange,
+            hint = stringResource(R.string.settings_search_hint),
+        )
+    }
     item("directory") {
-        SmallTitle(stringResource(R.string.settings_general_section))
-        Card(modifier = Modifier.padding(horizontal = 12.dp)) {
-            SettingRow(
-                title = stringResource(R.string.settings_appearance),
-                summary = state.themeLabel,
-                onClick = onOpenAppearance,
-            )
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-            SettingRow(
-                title = stringResource(R.string.settings_schedule_tools),
-                summary = stringResource(R.string.settings_tools_summary),
-                onClick = onOpenTools,
-            )
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-            // 上课提醒（第三十一轮移植）：副标题实时说「已开启 · 15 分钟前」或「缺少通知权限」
-            SettingRow(
-                title = stringResource(R.string.class_reminder_title),
-                summary = com.lanhang.miuix.schedule.ClassReminderStore.summary(
-                    androidx.compose.ui.platform.LocalContext.current,
-                ),
-                onClick = onOpenClassReminder,
-            )
-            // 通知（第六十三轮第 4 条）：和「上课提醒」同属「通用」这一组，
-            // 两者都是「这台设备上要不要响、什么时候响」的问题。保守版没有私信通知，隐藏入口。
-            if (ImSupport.ENABLED) {
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                SettingRow(
-                    title = stringResource(R.string.notify_settings_title),
-                    summary = ImSupport.notifySummary(
-                        androidx.compose.ui.platform.LocalContext.current,
-                    ),
-                    onClick = onOpenNotifySettings,
-                )
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        val reminderSummary = com.lanhang.miuix.schedule.ClassReminderStore.summary(ctx)
+        val notifySummary = ImSupport.notifySummary(ctx)
+        val showAppearance = hit(stringResource(R.string.settings_appearance), state.themeLabel)
+        val showTools = hit(stringResource(R.string.settings_schedule_tools), stringResource(R.string.settings_tools_summary))
+        val showReminder = hit(stringResource(R.string.class_reminder_title), reminderSummary)
+        val showNotify = ImSupport.ENABLED && hit(stringResource(R.string.notify_settings_title), notifySummary)
+        if (showAppearance || showTools || showReminder || showNotify) {
+            NexioSectionLabel(stringResource(R.string.settings_general_section))
+            NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                if (showAppearance) {
+                    SettingRow(
+                        title = stringResource(R.string.settings_appearance),
+                        summary = state.themeLabel,
+                        icon = MiuixIcons.Settings,
+                        iconTint = Color(0xFF3482FF),
+                        onClick = onOpenAppearance,
+                    )
+                }
+                if (showTools) {
+                    SettingRow(
+                        title = stringResource(R.string.settings_schedule_tools),
+                        summary = stringResource(R.string.settings_tools_summary),
+                        icon = MiuixIcons.Weeks,
+                        iconTint = Color(0xFFFF5A4E),
+                        onClick = onOpenTools,
+                    )
+                }
+                if (showReminder) {
+                    SettingRow(
+                        title = stringResource(R.string.class_reminder_title),
+                        summary = reminderSummary,
+                        icon = MiuixIcons.Notes,
+                        iconTint = Color(0xFF34C759),
+                        onClick = onOpenClassReminder,
+                    )
+                }
+                if (showNotify) {
+                    SettingRow(
+                        title = stringResource(R.string.notify_settings_title),
+                        summary = notifySummary,
+                        icon = MiuixIcons.Community,
+                        iconTint = Color(0xFF8B5CF6),
+                        onClick = onOpenNotifySettings,
+                    )
+                }
             }
         }
     }
     item("directoryMoments") {
-        SmallTitle(stringResource(R.string.settings_moments_section))
-        Card(modifier = Modifier.padding(horizontal = 12.dp)) {
-            SettingRow(
-                title = stringResource(R.string.moments_filter_title),
-                summary = com.lanhang.miuix.moments.MomentsFilterStore.summary(
-                    androidx.compose.ui.platform.LocalContext.current,
-                ),
-                onClick = onOpenMomentsFilter,
-            )
+        val momentsSummary = com.lanhang.miuix.moments.MomentsFilterStore.summary(
+            androidx.compose.ui.platform.LocalContext.current,
+        )
+        if (hit(stringResource(R.string.moments_filter_title), momentsSummary)) {
+            NexioSectionLabel(stringResource(R.string.settings_moments_section))
+            NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                SettingRow(
+                    title = stringResource(R.string.moments_filter_title),
+                    summary = momentsSummary,
+                    icon = MiuixIcons.GridView,
+                    iconTint = Color(0xFFFF9500),
+                    onClick = onOpenMomentsFilter,
+                )
+            }
         }
     }
     item("directoryAccount") {
-        SmallTitle(stringResource(R.string.settings_account_section))
-        Card(modifier = Modifier.padding(horizontal = 12.dp)) {
-            SettingRow(title = stringResource(R.string.settings_account), value = state.account)
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-            // 账号与安全（第七十三轮第 2 条）：改密码 / 改手机号 / 权限控制都在这里
-            SettingRow(
-                title = stringResource(R.string.account_security_title),
-                summary = stringResource(R.string.privacy_control_summary),
-                onClick = onOpenAccountSecurity,
-            )
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-            SettingRow(
-                title = stringResource(R.string.action_logout),
-                summary = stringResource(R.string.settings_logout_summary),
-                onClick = onLogout,
-            )
+        val showAccount = hit(stringResource(R.string.settings_account), state.account)
+        val showSecurity = hit(stringResource(R.string.account_security_title), stringResource(R.string.privacy_control_summary))
+        val showLogout = hit(stringResource(R.string.action_logout), stringResource(R.string.settings_logout_summary))
+        if (showAccount || showSecurity || showLogout) {
+            NexioSectionLabel(stringResource(R.string.settings_account_section))
+            NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                if (showAccount) {
+                    SettingRow(
+                        title = stringResource(R.string.settings_account),
+                        value = state.account,
+                        icon = MiuixIcons.ContactsCircle,
+                        iconTint = Color(0xFF3482FF),
+                    )
+                }
+                if (showSecurity) {
+                    SettingRow(
+                        title = stringResource(R.string.account_security_title),
+                        summary = stringResource(R.string.privacy_control_summary),
+                        icon = MiuixIcons.Info,
+                        iconTint = Color(0xFF5C8DFF),
+                        onClick = onOpenAccountSecurity,
+                    )
+                }
+                if (showLogout) {
+                    SettingRow(
+                        title = stringResource(R.string.action_logout),
+                        summary = stringResource(R.string.settings_logout_summary),
+                        icon = MiuixIcons.Close,
+                        iconTint = Color(0xFFFF5A4E),
+                        onClick = onLogout,
+                    )
+                }
+            }
         }
     }
     item("directoryFooter") {
@@ -950,20 +1020,35 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsDirectoryItem
 private fun androidx.compose.foundation.lazy.LazyListScope.settingsAppearanceItems(
     state: MineUiState,
     onTheme: () -> Unit,
+    onThemePreset: (Boolean) -> Unit,
+    onMaterial: () -> Unit,
     onLanguage: () -> Unit,
 ) {
+    // 第 124 轮：按 Nexio「应用个性化」复刻 —— 浅/深双预览卡 + 无分隔线分组卡片
+    item("appearancePreview") {
+        NexioThemePreviewCards(
+            dark = com.lanhang.miuix.ui.miuix.ThemeState.isDark,
+            onSelect = onThemePreset,
+        )
+    }
     item("appearance") {
-        SmallTitle(stringResource(R.string.settings_appearance))
-        Card(modifier = Modifier.padding(horizontal = 12.dp)) {
+        NexioSectionLabel(stringResource(R.string.settings_appearance))
+        NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
             SettingRow(
                 title = stringResource(R.string.settings_theme_title),
-                summary = state.themeLabel,
+                value = state.themeLabel,
                 onClick = onTheme,
             )
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+            SettingRow(
+                title = stringResource(R.string.settings_material_title),
+                value = state.materialLabel.ifBlank {
+                    stringResource(R.string.settings_material_summary)
+                },
+                onClick = onMaterial,
+            )
             SettingRow(
                 title = stringResource(R.string.settings_language),
-                summary = state.languageLabel,
+                value = state.languageLabel,
                 onClick = onLanguage,
             )
         }
@@ -975,17 +1060,20 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsToolsItems(
     onDebugSchedule: () -> Unit,
 ) {
     item("tools") {
-        SmallTitle(stringResource(R.string.settings_schedule_tools))
-        Card(modifier = Modifier.padding(horizontal = 12.dp)) {
+        NexioSectionLabel(stringResource(R.string.settings_schedule_tools))
+        NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
             SettingRow(
                 title = stringResource(R.string.settings_export_schedule),
                 summary = stringResource(R.string.settings_export_schedule_subtitle),
+                icon = MiuixIcons.Album,
+                iconTint = Color(0xFFFF9500),
                 onClick = onExport,
             )
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
             SettingRow(
                 title = stringResource(R.string.menu_debug_schedule),
                 summary = stringResource(R.string.settings_debug_summary),
+                icon = MiuixIcons.Settings,
+                iconTint = Color(0xFF3482FF),
                 onClick = onDebugSchedule,
             )
         }
@@ -1017,26 +1105,28 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsAboutItems(
     // 第二十四轮：参考 nexio 课程表的「关于」页重排 ——
     // 顶部一块居中的图标 / 名字 / 版本号当封面，下面才是条目；不再是一进来就一列清单。
     item("aboutHero") {
-        AboutHero(version = state.version)
+        AboutHero(
+            version = state.version,
+            updateChecking = updateChecking,
+            updateHint = updateHint,
+            onCheckUpdate = onCheckUpdate,
+        )
     }
     item("aboutApp") {
-        SmallTitle(stringResource(R.string.mine_about_section_app))
-        Card(modifier = Modifier.padding(horizontal = 12.dp)) {
+        NexioSectionLabel(stringResource(R.string.mine_about_section_app))
+        NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
             SettingRow(
                 title = stringResource(R.string.settings_app_version),
                 value = state.version,
             )
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
             SettingRow(
                 title = stringResource(R.string.settings_proto),
                 value = state.proto,
             )
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
             SettingRow(
                 title = stringResource(R.string.settings_account),
                 value = state.account,
             )
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
             // 2026-11-03 第六十轮（用户第 3 条「参考上游项目，做一下检查更新功能」）：
             // 入口紧挨着「应用版本」—— 想知道自己是什么版本的人，点一下就能知道有没有更新。
             // 正在查的时候把 onClick 置空，避免连点叠出多次请求。
@@ -1052,8 +1142,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsAboutItems(
         }
     }
     item("aboutDiagnostics") {
-        SmallTitle(stringResource(R.string.mine_support_section))
-        Card(modifier = Modifier.padding(horizontal = 12.dp)) {
+        NexioSectionLabel(stringResource(R.string.mine_support_section))
+        NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
             SettingRow(
                 title = stringResource(R.string.settings_diagnostics),
                 summary = stringResource(R.string.settings_diagnostics_subtitle),
@@ -1063,8 +1153,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsAboutItems(
     }
     item("aboutOpenSource") {
         val context = androidx.compose.ui.platform.LocalContext.current
-        SmallTitle(stringResource(R.string.mine_open_source_section))
-        Card(modifier = Modifier.padding(horizontal = 12.dp)) {
+        NexioSectionLabel(stringResource(R.string.mine_open_source_section))
+        NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
             SettingRow(
                 title = stringResource(R.string.mine_open_source),
                 summary = stringResource(R.string.mine_open_source_summary),
@@ -1074,8 +1164,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsAboutItems(
     }
     item("aboutStack") {
         val context = androidx.compose.ui.platform.LocalContext.current
-        SmallTitle(stringResource(R.string.mine_credits_section))
-        Card(modifier = Modifier.padding(horizontal = 12.dp)) {
+        NexioSectionLabel(stringResource(R.string.mine_credits_section))
+        NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
             // 2026-10-27 第二十七轮（用户：「把关于中原项目 lanhanglite 移到致谢一栏中」）：
             // 原项目只作致谢，不再和「开源地址」挤在同一张卡里
             SettingRow(
@@ -1083,17 +1173,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsAboutItems(
                 summary = stringResource(R.string.mine_credits_upstream_summary),
                 onClick = { openUrl(context, UPSTREAM_URL) },
             )
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
             SettingRow(
                 title = stringResource(R.string.mine_credits_miuix),
                 summary = stringResource(R.string.mine_credits_miuix_summary),
             )
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
             SettingRow(
                 title = stringResource(R.string.mine_credits_coil),
                 summary = stringResource(R.string.mine_credits_coil_summary),
             )
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
             SettingRow(
                 title = stringResource(R.string.mine_credits_http),
                 summary = stringResource(R.string.mine_credits_http_summary),
@@ -1105,9 +1192,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsAboutItems(
     }
 }
 
-/** 关于页封面：应用图标 + 名字 + 版本 + 一句话说明（居中） */
+/** 关于 / 更新页封面：第 124 轮按 Nexio「更新」页复刻（浅蓝网格 + 大版本号 + 检查更新胶囊） */
 @Composable
-private fun AboutHero(version: String) {
+private fun AboutHero(
+    version: String,
+    updateChecking: Boolean,
+    updateHint: String?,
+    onCheckUpdate: () -> Unit,
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
     // 自适应图标走系统 ApplicationInfo，拿到的就是桌面上那枚（不用另外做一张图）
     val icon = remember(context) {
@@ -1117,43 +1209,34 @@ private fun AboutHero(version: String) {
                 .asImageBitmap()
         }.getOrNull()
     }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 26.dp, bottom = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        if (icon != null) {
-            Image(
-                bitmap = icon,
-                contentDescription = null,
-                modifier = Modifier
-                    .size(84.dp)
-                    .clip(RoundedCornerShape(22.dp)),
-            )
-            Spacer(Modifier.height(14.dp))
-        }
-        Text(
-            text = stringResource(R.string.app_name),
-            style = MiuixTheme.textStyles.title1,
-            fontWeight = FontWeight.SemiBold,
-            color = MiuixTheme.colorScheme.onSurface,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = stringResource(R.string.settings_about_version, version),
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = stringResource(R.string.settings_about_tagline),
-            style = MiuixTheme.textStyles.footnote2,
-            color = MiuixTheme.colorScheme.onBackgroundVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 32.dp),
-        )
-    }
+    NexioUpdateHeroCard(
+        appName = stringResource(R.string.app_name),
+        version = version,
+        dateText = listOfNotNull(
+            updateHint?.takeIf { it.isNotBlank() },
+            stringResource(R.string.settings_about_tagline),
+        ).joinToString(" · "),
+        badgeText = if (updateChecking) {
+            stringResource(R.string.settings_check_update_checking)
+        } else {
+            stringResource(R.string.settings_check_update)
+        },
+        onBadgeClick = if (updateChecking) {{}} else onCheckUpdate,
+        onLogClick = if (updateChecking) {{}} else onCheckUpdate,
+        appIcon = {
+            if (icon != null) {
+                Image(
+                    bitmap = icon,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(ContinuousRoundedRectangle(12.dp)),
+                )
+            } else {
+                Spacer(Modifier.size(44.dp))
+            }
+        },
+    )
 }
 
 @Composable
@@ -1169,69 +1252,3 @@ private fun SettingsFooter() {
     )
 }
 
-/**
- * 设置 / 关于页里的一行（第二十四轮：**行高与字号统一**）。
- *
- * 之前这一页混用了三种行：Miuix 库的 `ArrowPreference`（内边距由库里定）、自定义
- * `ValueRow`、还有带彩色图标的 `MineRow`，三套 padding 叠在一页上，行高就参差不齐。
- * 现在统一到这一个组件：上下 15dp、标题 body1、副标题 footnote1、右侧值 body2、
- * 可点的行尾部统一一枚 20dp 尖括号。带副标题的行天然更高，那是两行文字撑出来的，
- * 不是内边距不一样。
- */
-@Composable
-private fun SettingRow(
-    title: String,
-    summary: String? = null,
-    value: String? = null,
-    onClick: (() -> Unit)? = null,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(
-                if (onClick != null) Modifier.pressableRow(onClick = onClick, corner = 16.dp)
-                else Modifier
-            )
-            .padding(horizontal = 16.dp, vertical = 15.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MiuixTheme.textStyles.body1,
-                color = MiuixTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (!summary.isNullOrBlank()) {
-                Text(
-                    text = summary,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-            }
-        }
-        if (!value.isNullOrBlank()) {
-            Text(
-                text = value,
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 16.dp),
-            )
-        }
-        if (onClick != null) {
-            Spacer(Modifier.width(8.dp))
-            Icon(
-                imageVector = MiuixIcons.ChevronForward,
-                contentDescription = null,
-                tint = MiuixTheme.colorScheme.onBackgroundVariant,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-    }
-}

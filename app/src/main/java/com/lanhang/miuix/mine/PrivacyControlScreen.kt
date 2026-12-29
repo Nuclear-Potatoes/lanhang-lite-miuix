@@ -44,6 +44,8 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import com.lanhang.miuix.ui.miuix.NexioSettingCard
+import com.lanhang.miuix.ui.miuix.NexioSectionLabel
 
 /**
  * 设置 → 账号与安全 → 权限控制。
@@ -138,63 +140,56 @@ fun PrivacyControlScreen(
             }
         } else if (p == null) {
             item("error") {
-                SmallTitle(stringResource(R.string.privacy_control_title))
-                Card(modifier = Modifier.padding(horizontal = 12.dp)) {
+                NexioSectionLabel(stringResource(R.string.privacy_control_title))
+                NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                     Text(
                         text = error ?: stringResource(R.string.privacy_load_failed_short),
                         style = MiuixTheme.textStyles.body2.copy(fontSize = 14.sp),
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                     )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                     SimpleRow(title = stringResource(R.string.privacy_retry)) { retry++ }
                 }
             }
         } else {
             item("profile") {
-                SmallTitle(stringResource(R.string.privacy_section_profile))
-                Card(modifier = Modifier.padding(horizontal = 12.dp)) {
+                NexioSectionLabel(stringResource(R.string.privacy_section_profile))
+                NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                     PrivacyValueRow(tHead, triItems[p.headFlag.coerceIn(0, 2)]) {
                         pickTri(tHead, p.headFlag) { q, v -> q.copy(headFlag = v) }
                     }
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                     PrivacyValueRow(tFriend, triItems[p.friendFlag.coerceIn(0, 2)]) {
                         pickTri(tFriend, p.friendFlag) { q, v -> q.copy(friendFlag = v) }
                     }
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                     PrivacyValueRow(tGroup, triItems[p.groupFlag.coerceIn(0, 2)]) {
                         pickTri(tGroup, p.groupFlag) { q, v -> q.copy(groupFlag = v) }
                     }
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                     PrivacyValueRow(tPin, triItems[p.pinFlag.coerceIn(0, 2)]) {
                         pickTri(tPin, p.pinFlag) { q, v -> q.copy(pinFlag = v) }
                     }
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                     PrivacyValueRow(tMessage, triItems[p.messageFlag.coerceIn(0, 2)]) {
                         pickTri(tMessage, p.messageFlag) { q, v -> q.copy(messageFlag = v) }
                     }
                 }
             }
             item("contact") {
-                SmallTitle(stringResource(R.string.privacy_section_contact))
-                Card(modifier = Modifier.padding(horizontal = 12.dp)) {
+                NexioSectionLabel(stringResource(R.string.privacy_section_contact))
+                NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                     PrivacyValueRow(tTel, twoItems[p.telFlag.coerceIn(0, 1)]) {
                         pickTwo(tTel, p.telFlag) { q, v -> q.copy(telFlag = v) }
                     }
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                     PrivacyValueRow(tMail, twoItems[p.mailFlag.coerceIn(0, 1)]) {
                         pickTwo(tMail, p.mailFlag) { q, v -> q.copy(mailFlag = v) }
                     }
                 }
             }
             item("hide") {
-                SmallTitle(stringResource(R.string.privacy_section_hide))
-                Card(modifier = Modifier.padding(horizontal = 12.dp)) {
+                NexioSectionLabel(stringResource(R.string.privacy_section_hide))
+                NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                     PrivacySwitchRow(
                         title = stringResource(R.string.privacy_hide_tel),
                         checked = p.hideTelFlag != 0,
                     ) { on -> draft = p.copy(hideTelFlag = if (on) 1 else 0) }
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                     PrivacySwitchRow(
                         title = stringResource(R.string.privacy_hide_office),
                         checked = p.hideOfficeFlag != 0,

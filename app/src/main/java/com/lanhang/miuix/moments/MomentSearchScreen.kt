@@ -19,6 +19,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
+import com.lanhang.miuix.ui.miuix.dismissTextSelectionOnTap
+import com.lanhang.miuix.ui.miuix.rememberSelectionDismissRequester
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -104,8 +106,9 @@ fun MomentSearchScreen(
     }
     val timeFormat = remember { SimpleDateFormat("M月d日 HH:mm", Locale.getDefault()) }
     val accent = MiuixTheme.colorScheme.primary
+    val selectionDismiss = rememberSelectionDismissRequester()
 
-    Column(modifier = modifier.fillMaxSize()) {
+    Column(modifier = modifier.fillMaxSize().dismissTextSelectionOnTap(selectionDismiss)) {
         TextField(
             value = query,
             onValueChange = onQueryChange,

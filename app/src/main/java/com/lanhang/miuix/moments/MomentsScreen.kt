@@ -6,6 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.selection.SelectionContainer
+import com.lanhang.miuix.ui.miuix.dismissTextSelectionOnTap
+import com.lanhang.miuix.ui.miuix.rememberSelectionDismissRequester
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -166,6 +168,8 @@ fun MomentsScreen(
     var myCommentsTarget by remember { mutableStateOf<MomentItem?>(null) }
     var commentDeleteTarget by remember { mutableStateOf<Pair<MomentItem, CommentEntry>?>(null) }
     var deleteTarget by remember { mutableStateOf<MomentItem?>(null) }
+    // 第 123 轮：轻点页面其它区域时把焦点从文本选区抢走，让 SelectionContainer 自动释放
+    val selectionDismiss = rememberSelectionDismissRequester()
 
     // 往下滑 → 顶栏大标题收起为居中小标题（见 ShellScroll）
     ReportListScroll(listState, ShellState.TAB_MOMENTS)
@@ -210,7 +214,7 @@ fun MomentsScreen(
 
     // 不透明根：切 Tab / 发表页推入时两页会重叠，透明根会透出下层
     val listContent: @Composable () -> Unit = {
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxSize().dismissTextSelectionOnTap(selectionDismiss)) {
             when {
                     // 有表头时（个人主页 / 相册）：资料卡要先出来，加载态和空态放进列表里，
                     // 不能整页盖一个转圈，否则刚点进来的那一瞬间只剩一个加载圈。

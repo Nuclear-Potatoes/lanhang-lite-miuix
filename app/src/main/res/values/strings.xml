@@ -66,6 +66,7 @@
     <string name="settings_export_schedule">导出课表</string>
     <string name="settings_export_schedule_subtitle">保存为日历/表格文件或分享课表文本</string>
     <string name="settings_appearance">外观</string>
+    <string name="settings_search_hint">搜索设置项</string>
     <string name="settings_theme">主题模式</string>
     <string name="settings_tools_summary">导出为 ICS、CSV 或文本</string>
     <string name="settings_about_app">蓝航 Lite</string>
@@ -85,11 +86,16 @@
     <string name="settings_check_update_latest_message">当前已是最新版本（%1$s）。</string>
     <string name="settings_check_update_failed">检查失败</string>
     <string name="settings_check_update_failed_message">检查失败：%1$s</string>
+    <!-- 第 119 轮：鉴权更新源在 App 内下载后拉起安装 -->
+    <string name="settings_update_downloading">正在下载更新包…</string>
+    <string name="settings_update_download_failed">下载失败：%1$s</string>
     <string name="settings_proto">接口标识</string>
     <string name="settings_diagnostics">诊断与日志</string>
     <string name="settings_diagnostics_subtitle">查看最近错误并分享</string>
     <string name="settings_footer">蓝航 Lite · 南昌航空大学第三方轻量客户端</string>
     <string name="settings_theme_title">主题模式</string>
+    <string name="settings_material_title">界面材质</string>
+    <string name="settings_material_summary">玻璃与按压反馈风格</string>
     <string name="settings_theme_light">亮色</string>
     <string name="settings_theme_dark">暗色</string>
     <string name="settings_theme_system">跟随系统</string>
