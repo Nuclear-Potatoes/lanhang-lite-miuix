@@ -42,6 +42,8 @@ class App : Application() {
         com.lanhang.miuix.moments.MomentsFilterStore.init(this)
         // 第一百零八轮：「消息」页显示全部互动 / 只看我的帖子（本机开关）
         com.lanhang.miuix.moments.MomentMessageScope.init(this)
+        // 第一百一十六轮：工作圈「保留已删除动态」的开关（未启用该能力的变体是空实现）
+        com.lanhang.miuix.moments.DeletedFeedGuard.init(this)
         com.lanhang.miuix.schedule.ClassReminderStore.init(this)
         // 演示版：把测试用户写进工作圈 / 通讯录共用的用户缓存（不发任何请求）
         if (BuildConfig.DEMO) {

@@ -635,6 +635,9 @@
     <string name="moments_search_more">Keep scrolling to search older posts</string>
     <string name="moments_search_more_loading">Searching older posts…</string>
     <string name="moments_deleted_tag">[deleted]</string>
+    <string name="moments_keep_deleted_section">Local cache</string>
+    <string name="moments_keep_deleted_title">Keep deleted posts</string>
+    <string name="moments_keep_deleted_summary">Posts that were deleted or hidden still show up if they were cached locally, marked as [deleted]</string>
     <string name="moments_search_open_post">View</string>
 
     <string name="moments_filter_title">Moments filter</string>

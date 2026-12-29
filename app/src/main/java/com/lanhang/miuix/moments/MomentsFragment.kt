@@ -126,6 +126,15 @@ class MomentsFragment : Fragment() {
     private var searchPoolFull by mutableStateOf(false)
     /** 当前搜索池的上限：初始 [SEARCH_POOL_LIMIT]，每点一次「继续搜索」加 [SEARCH_POOL_STEP] */
     private var searchPoolLimit by mutableIntStateOf(SEARCH_POOL_LIMIT)
+
+    /**
+     * 搜索池翻页用的游标（第一百一十六轮第二版）。
+     *
+     * 以前「继续搜索」是拿池子里最后一条的 feed_id 反推游标，一旦那条动态在两次请求之间
+     * 被删除，服务端会直接报 `rcq failed to ...` 导致整次续搜失败。
+     * 现在单独记住上一次 getTimeLine 返回的最后一条 id，续搜时直接用它。
+     */
+    private var searchPoolCursor: String? = null
     private var searchPoolJob: kotlinx.coroutines.Job? = null
 
     /** 点赞/评论会改 MomentItem 里的普通可变列表，靠它触发重组 */
@@ -187,6 +196,12 @@ class MomentsFragment : Fragment() {
     private var singleLoading by mutableStateOf(false)
     private var singleFailed by mutableStateOf<String?>(null)
 
+    /**
+     * 本次这条动态是不是从「我的 → 消息」点进来的（2026-12-29 第 1 条）。
+     * 是的话，工作圈里按返回直接回消息页，而不是退回工作圈列表。
+     */
+    private var returnToMessages = false
+
     /** 物理返回键：发表页里先退页面 */
     private val backCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
@@ -194,10 +209,17 @@ class MomentsFragment : Fragment() {
                 MomentPage.PUBLISH -> closePublish()
                 MomentPage.PROFILE -> closeProfile()
                 MomentPage.SEARCH -> closeSearch()
-                MomentPage.SINGLE -> closeSingle()
-                else -> Unit
+                MomentPage.SINGLE -> if (returnToMessages) backToMessages() else closeSingle()
+                else -> if (returnToMessages) backToMessages()
             }
         }
+    }
+
+    /** 从消息页跳来的那条动态看完，按返回直接回「我的 → 消息」 */
+    private fun backToMessages() {
+        returnToMessages = false
+        backCallback.isEnabled = false
+        (activity as? com.lanhang.miuix.ui.MainActivity)?.returnToMessagesPage()
     }
 
     /**
@@ -513,11 +535,14 @@ class MomentsFragment : Fragment() {
     }
 
     /** 「消息」里点帖子内容：本地列表里有就滚过去；没有就单独拉这一条（见 [openSingleFeed]） */
-    fun openFeed(feedId: String) {
+    fun openFeed(feedId: String, fromMessages: Boolean = false) {
         if (!isAdded || view == null || feedId.isBlank()) return
+        returnToMessages = fromMessages
         val local = items.indexOfFirst { it.feed.feed_id == feedId }
         if (local < 0) {
             openSingleFeed(feedId)
+            // 单条页里也要能按返回回消息页
+            if (fromMessages) backCallback.isEnabled = true
             return
         }
         if (page != MomentPage.LIST) {
@@ -525,6 +550,8 @@ class MomentsFragment : Fragment() {
             backCallback.isEnabled = false
         }
         focusFeedId = feedId
+        // 列表里定位到那条：返回键也要拦下来，才能回消息页
+        if (fromMessages) backCallback.isEnabled = true
         syncToolbar()
         if (items.isEmpty()) load(reset = true)
     }
@@ -620,6 +647,12 @@ class MomentsFragment : Fragment() {
         page = MomentPage.SEARCH
         backCallback.isEnabled = true
         syncToolbar()
+        // 每次进搜索页都重新从最新开始翻：游标、上限、结束标记一起复位，
+        // 免得沿用上一次的游标导致「无法刷新」
+        searchPoolCursor = null
+        searchPoolLimit = SEARCH_POOL_LIMIT
+        searchPoolEnded = false
+        searchPoolFull = false
         // 第九十四轮：进页面就开始补搜索池，用户边打字边往下翻
         ensureSearchPool()
     }
@@ -715,6 +748,8 @@ class MomentsFragment : Fragment() {
     /** 底栏选中「工作圈」时回调：列表为空则自动刷新（兜底全黑） */
     fun onTabSelected() {
         if (view == null) return
+        // 用户主动点「工作圈」= 正常浏览，不再保留「返回到消息页」的意图
+        returnToMessages = false
         // 已经在列表页时再点「工作圈」= 从发表页 / 他人主页退回（微信同款手势心智）
         if (page != MomentPage.LIST) {
             page = MomentPage.LIST
@@ -757,7 +792,7 @@ class MomentsFragment : Fragment() {
                 items = if (reset) newItems else items + newItems
                 // 第一百一十六轮：把这一页的原文收进本地缓存，
                 // 刷新第一页时顺带核对「上次有、这次没了」的帖子是不是真被删了
-                if (DeletedFeedGuard.ENABLED && page.isNotEmpty()) {
+                if (DeletedFeedGuard.ENABLED && DeletedFeedGuard.enabled && page.isNotEmpty()) {
                     withContext(Dispatchers.IO) { DeletedFeedGuard.onLoaded(page) }
                     if (reset) {
                         val liveIds = page.mapNotNull { it.feed_id }.toSet()
@@ -833,8 +868,7 @@ class MomentsFragment : Fragment() {
                 // 动态流已经拿到过的先入池：一进搜索页就立刻能搜出结果
                 items.forEach { it.feed.feed_id?.let { id -> acc[id] = it } }
                 if (acc.isNotEmpty()) searchPool = acc.values.toList()
-                var cursor: String? =
-                    if (continueFrom) searchPool.lastOrNull()?.feed?.feed_id else null
+                var cursor: String? = if (continueFrom) searchPoolCursor else null
                 while (acc.size < searchPoolLimit) {
                     val page = withContext(Dispatchers.IO) {
                         val ids = MomentsApi.getTimeLine(cursor, SEARCH_PAGE_SIZE)
@@ -858,6 +892,7 @@ class MomentsFragment : Fragment() {
                         if (id != null && acc.put(id, MomentItem(f)) == null) added++
                     }
                     cursor = page.lastOrNull()?.feed_id ?: cursor
+                    searchPoolCursor = cursor
                     searchPool = acc.values.toList()
                     if (added == 0) {
                         searchPoolEnded = true

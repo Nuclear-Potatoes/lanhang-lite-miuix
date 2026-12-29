@@ -1,7 +1,7 @@
 # 蓝航Lite · Miuix 改版（lanhang-lite-miuix）
 
 南昌航空大学「蓝航」App 的第三方轻量客户端，**Miuix（HyperOS 风格）视觉重构版**。
-包名 `com.lanhang.miuix`，当前版本 **1.3.0（versionCode 86）**。
+包名 `com.lanhang.miuix`，当前版本 **1.6.1（versionCode 93）**。
 
 本仓库只发布**保守版（plain）**与**演示版（demo）**：不含私信、不含融云 SDK，
 也没有相关源码。
@@ -13,12 +13,11 @@
 
 ## 下载 / 安装
 
-每次发版在 **[Releases](https://github.com/Nuclear-Potatoes/lanhang-lite-miuix/releases/latest)** 页提供两个文件，
+每次发版在 **[Releases](https://github.com/Nuclear-Potatoes/lanhang-lite-miuix/releases/latest)** 页提供保守版安装包，
 并附 `SHA256SUMS.txt`：
 
 - `lanhang-miuix-<版本号>-plain.apk`：保守版，不含私信，可覆盖历史版本升级；
-- `lanhang-miuix-<版本号>-demo.apk`：演示版（独立包名 `com.lanhang.miuix.demo`），免登录、
-  全部数据为本地测试数据，可与保守版同机共存。
+- 演示版（`demo`）代码保留但已停止发版，只作本地演示用途。
 
 - 与本项目历史版本**同一签名**（debug key），可直接覆盖安装，不用卸载、登录态保留；
 - Release 由 GitHub Actions 自动构建（`.github/workflows/release.yml`），见 [发布](#发布github-actions)。
@@ -101,8 +100,8 @@ git push origin v1.0.0        # 触发 Actions → 构建 → 建 Release → �
 ```
 
 也可以在 Actions 页面手动 `Run workflow`（可指定标签，留空则用 `v + versionName`）。
-工作流做的事：JDK 17 → 构建 `assemblePlainRelease` 与 `assembleDemoRelease`（用 `ci/debug.keystore` 签名）→
-上传两个 APK + `SHA256SUMS.txt` → 发行说明自动摘 `VERSION.md` 里对应版本那一行。
+工作流做的事：JDK 17 → 构建 `assemblePlainRelease`（用 `ci/debug.keystore` 签名）→
+上传保守版 APK + `SHA256SUMS.txt` → 发行说明自动摘 `VERSION.md` 里对应版本那一行。
 发布已存在时是 `--clobber` 覆盖资产 + 改写说明，重复跑不会炸。
 
 ## 项目结构（`app/src/main/java/com/lanhang/miuix/`）

@@ -1,5 +1,7 @@
 package com.lanhang.miuix.moments
 
+import android.content.Context
+
 /**
  * 工作圈「防删除」的空实现（演示版）。
  *
@@ -9,6 +11,12 @@ package com.lanhang.miuix.moments
 object DeletedFeedGuard {
 
     const val ENABLED: Boolean = false
+
+    val enabled: Boolean get() = false
+
+    fun init(context: Context) {}
+
+    fun setKeepDeleted(value: Boolean) {}
 
     val deletedItems: List<MomentFeed> get() = emptyList()
 

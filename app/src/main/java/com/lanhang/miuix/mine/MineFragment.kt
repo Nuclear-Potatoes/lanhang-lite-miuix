@@ -208,7 +208,7 @@ class MineFragment : Fragment() {
             onOpenImChat = { peerId, title -> if (ImSupport.ENABLED) openImChat(peerId, title) },
             onOpenFriendRequests = { if (ImSupport.ENABLED) open(MinePage.FRIEND_REQUESTS) },
             onOpenOtherProfile = { id -> openOtherProfile(id) },
-            onOpenMoments = { feedId -> (activity as? MainActivity)?.openMomentsFeed(feedId) },
+            onOpenMoments = { feedId -> (activity as? MainActivity)?.openMomentsFeed(feedId, fromMessages = true) },
                     onTheme = { showThemeDialog() },
                     onLanguage = { showLanguageDialog() },
                     onExport = { showExportSchedule() },
@@ -378,6 +378,12 @@ class MineFragment : Fragment() {
 
     /** 往深一层走（不带目标的页面：设置/相册/身份码……） */
     private fun open(page: Int) = open(MineEntry(page))
+
+    /** 从工作圈按返回回来：直接打开「消息」页（2026-12-29 第 1 条） */
+    fun openMessages() {
+        if (view == null) return
+        if (uiState.page != MinePage.MESSAGES) open(MinePage.MESSAGES)
+    }
 
     /** 往深一层走：把这一层自带的目标一起压栈，返回时才能还原成「当时那一页」 */
     private fun open(entry: MineEntry) {

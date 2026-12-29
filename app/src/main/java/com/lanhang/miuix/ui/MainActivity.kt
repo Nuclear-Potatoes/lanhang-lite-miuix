@@ -688,10 +688,22 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** 消息 → 某条互动的帖子原文：切到工作圈并定位到那条动态 */
-    fun openMomentsFeed(feedId: String) {
+    /**
+     * 从消息页点一条互动 → 去工作圈看那条动态。
+     *
+     * [fromMessages] 为 true 时，工作圈里按返回会回到「我的 → 消息」，
+     * 而不是退回工作圈列表再退出（用户 2026-12-29 第 1 条）。
+     */
+    fun openMomentsFeed(feedId: String, fromMessages: Boolean = false) {
         if (feedId.isBlank()) return
         switchTab(ShellState.TAB_MOMENTS)
-        (momentsFragment as? MomentsFragment)?.openFeed(feedId)
+        (momentsFragment as? MomentsFragment)?.openFeed(feedId, fromMessages)
+    }
+
+    /** 工作圈里按返回：回到「我的 → 消息」页 */
+    fun returnToMessagesPage() {
+        switchTab(ShellState.TAB_MINE)
+        (mineFragment as? MineFragment)?.openMessages()
     }
 
     /** 个人主页 →「发私信」：切到「我的」并直接打开和这个人的聊天页（[title] 空时由页面自己查名字） */

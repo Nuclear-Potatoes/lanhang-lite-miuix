@@ -73,6 +73,7 @@ import com.lanhang.miuix.ui.ImageLoadingBox
 import com.lanhang.miuix.R
 import com.lanhang.miuix.net.cleanOrgName
 import com.lanhang.miuix.ui.miuix.LanhangAvatar
+import com.lanhang.miuix.ui.miuix.LanhangIcons
 import com.lanhang.miuix.ui.miuix.LoadFailedHint
 import com.lanhang.miuix.ui.miuix.rememberBottomSafeInsetDp
 import com.lanhang.miuix.ui.miuix.refreshTexts
@@ -522,7 +523,8 @@ private fun MomentCard(
     val user = UserInfoCache.get(item.feed.user_id)
     val name = user?.name ?: stringResource(R.string.moments_anonymous)
     // 第一百一十六轮：本地缓存里被判为已删除/隐藏的帖子，姓名旁标 [已删除]
-    val deleted = DeletedFeedGuard.ENABLED && item.feed.feed_id in DeletedFeedGuard.deletedIds
+    val deleted = DeletedFeedGuard.ENABLED && DeletedFeedGuard.enabled &&
+        item.feed.feed_id in DeletedFeedGuard.deletedIds
     val sub = listOfNotNull(user?.depart_name, user?.duty_name)
         .mapNotNull { it.cleanOrgName() }
         .joinToString(" · ")
@@ -732,10 +734,6 @@ private fun MomentCard(
                             )
                             .clip(commentShape)
                             .background(MiuixTheme.colorScheme.surfaceContainerHigh)
-                            .combinedClickable(
-                                onClick = {},
-                                onLongClick = onCommentsLongPress,
-                            )
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
@@ -747,11 +745,9 @@ private fun MomentCard(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    // 轻点 = 回复；长按 = 删除这条评论
-                                    .combinedClickable(
-                                        onClick = { if (!uid.isNullOrEmpty()) onReply(uid) },
-                                        onLongClick = { onCommentDelete(comment) },
-                                    ),
+                                    // 2026-12-29：长按不再弹删除 —— 长按要留给正文选中复制，
+                                    // 删除只走「自己的评论」右侧那颗垃圾桶图标
+                                    .clickable { if (!uid.isNullOrEmpty()) onReply(uid) },
                                 verticalAlignment = Alignment.Top,
                             ) {
                                 LanhangAvatar(
@@ -810,19 +806,19 @@ private fun MomentCard(
                                             color = MiuixTheme.colorScheme.onSurface,
                                         )
                                     }
-                                    // 2026-10-28 第三十一轮（用户：「把评论的删除功能做到评论的左下角，
-                                    // 蓝色字体，点击后询问是否删除，参考帖子删除的实现」）：
-                                    // 只有自己的评论露这颗键；点它 = 原来的长按，走同一条
-                                    // commentDeleteTarget → showMiuixConfirm 二次确认链路。
+                                    // 2026-12-29：删除改成一枚垃圾桶图标，只出现在自己的评论旁；
+                                    // 长按整条评论已不再绑定删除，长按留给正文选中复制。
                                     if (!uid.isNullOrEmpty() && uid == Session.userId) {
-                                        Text(
-                                            text = stringResource(R.string.moments_delete),
-                                            style = MiuixTheme.textStyles.footnote2,
-                                            color = MiuixTheme.colorScheme.primary,
+                                        Icon(
+                                            imageVector = LanhangIcons.Trash,
+                                            contentDescription = stringResource(R.string.moments_delete),
+                                            tint = MiuixTheme.colorScheme.primary,
                                             modifier = Modifier
+                                                .padding(top = 3.dp)
                                                 .clip(RoundedCornerShape(6.dp))
                                                 .clickable { onCommentDelete(comment) }
-                                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                                                .padding(3.dp)
+                                                .size(15.dp),
                                         )
                                     }
                                 }

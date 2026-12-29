@@ -776,6 +776,9 @@
     <string name="moments_search_more_loading">正在搜索更早的动态…</string>
     <!-- 被删除/隐藏但仍从本地缓存显示的动态 -->
     <string name="moments_deleted_tag">[已删除]</string>
+    <string name="moments_keep_deleted_section">本地缓存</string>
+    <string name="moments_keep_deleted_title">保留已删除的动态</string>
+    <string name="moments_keep_deleted_summary">帖子被删除或被系统隐藏后，只要本地缓存过就继续显示，并在姓名旁标注 [已删除]</string>
     <string name="moments_search_open_post">查看</string>
 
     <string name="moments_filter_title">工作圈过滤</string>
