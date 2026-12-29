@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -259,6 +260,8 @@ fun MineScreen(
     onDiagnostics: () -> Unit,
     onLogout: () -> Unit,
     onRefreshIdCard: () -> Unit,
+    /** 我的页头像右下角铅笔角标改完头像后，由 Fragment 重新读本地头像刷新显示 */
+    onAvatarChanged: () -> Unit,
     onRefreshSelf: () -> Unit,
     onLoadMoreSelf: () -> Unit,
     onLike: (MomentItem) -> Unit,
@@ -455,7 +458,7 @@ fun MineScreen(
                 )
             }
 
-            // 私信：单聊 / 群聊的会话列表（自用版实现，界面全是 Miuix）
+            // 私信：单聊 / 群聊的会话列表（由变体实现提供，界面全是 Miuix）
             MinePage.IM -> Box(pageModifier) {
                 ImSupport.Conversations(
                     modifier = Modifier.fillMaxSize(),
@@ -585,6 +588,7 @@ fun MineScreen(
                             onOpenAbout = onOpenAbout,
                             onOpenContacts = onOpenContacts,
                             onOpenMessages = onOpenMessages,
+                            onAvatarChanged = onAvatarChanged,
                         )
                     }
                 }
@@ -606,6 +610,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mineRootItems(
     onOpenContacts: () -> Unit,
     onOpenMessages: () -> Unit,
     onOpenIm: () -> Unit,
+    onAvatarChanged: () -> Unit,
 ) {
     item("header") {
         Card(
@@ -620,7 +625,28 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mineRootItems(
                     .padding(horizontal = 16.dp, vertical = 18.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                LanhangAvatar(url = state.avatarUrl, name = state.name, size = 64.dp)
+                // 2026-12-28：头像右下角加铅笔圆形角标，点它直接走修改头像流程（与个人主页同一套实现）
+                AvatarEditHost(onChanged = onAvatarChanged) { avatarEdit ->
+                    Box {
+                        LanhangAvatar(url = state.avatarUrl, name = state.name, size = 64.dp)
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(MiuixTheme.colorScheme.surface)
+                                .clickable(enabled = !avatarEdit.busy) { avatarEdit.pick() },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = LanhangIcons.Edit,
+                                contentDescription = stringResource(R.string.avatar_change),
+                                tint = MiuixTheme.colorScheme.primary,
+                                modifier = Modifier.size(13.dp),
+                            )
+                        }
+                    }
+                }
                 Spacer(Modifier.width(16.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -676,7 +702,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mineRootItems(
 
     item("contactsMessages") {
         Card(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-            // 通讯录 / 私信只在自用版与演示版可见；「消息」（工作圈互动）三个版本都保留
+            // 通讯录 / 私信只在部分变体可见；「消息」（工作圈互动）三个版本都保留
             if (ImSupport.CONTACTS_ENABLED) {
                 MineRow(
                     icon = LanhangIcons.Contacts,

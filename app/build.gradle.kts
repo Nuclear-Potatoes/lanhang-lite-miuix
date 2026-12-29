@@ -18,7 +18,7 @@ val hasReleaseSigning = listOf(
 ).all { it.isPresent }
 
 /** 两个变体共用同一版本号；APK 文件名与输出目录里的 versionName 都从它取 */
-val appVersionName = "1.3.0"
+val appVersionName = "1.6.0"
 
 android {
     namespace = "com.lanhang.miuix"
@@ -28,7 +28,7 @@ android {
         applicationId = "com.lanhang.miuix"
         minSdk = 26
         targetSdk = 35
-        versionCode = 86
+        versionCode = 92
         versionName = appVersionName
         // 私信引入的融云 SDK 每个 ABI 都带一份 ~9MB 的 libRongIMLib.so；x86（32 位模拟器）
         // 没有真实设备，去掉省 9MB。arm64 + armeabi-v7a 覆盖真机，x86_64 覆盖模拟器。
@@ -37,10 +37,9 @@ android {
         }
     }
 
-    // 两版本（公开仓库 2026-12-13 起只保留这两个）：
+    // 本仓库发布的两个变体（2026-12-13 起）：
     //   plain = 保守版，不含任何融云 / 私信内容，保留工作圈与工作圈互动消息
-    //   demo  = 演示版，独立包名、无需登录、全部数据走本地测试数据，不连云端
-    // 含私信的自用版（self）不再随公开仓库分发，源码与 AAR 均不在此仓库。
+    //   demo  = 演示版，独立包名、无需登录、全部数据走本地测试数据，不连云端（已停止发版，代码保留）
     // plain 包名与应用名与历史版本一致 → 可直接覆盖升级；demo 用独立 applicationId 可共存。
     flavorDimensions += "edition"
     productFlavors {
@@ -152,6 +151,4 @@ dependencies {
     implementation("top.yukonga.miuix.kmp:miuix-icons:0.9.1")
     // 身份码页要用 QR + 条码：zxing core 只做纯算法（无 Android UI 依赖，约 500KB）
     implementation("com.google.zxing:core:3.5.3")
-    // 公开仓库不包含融云 SDK 与任何私信代码，也没有 self 变体。
-    // 含私信的自用版只在本地构建，不对外分发。
 }

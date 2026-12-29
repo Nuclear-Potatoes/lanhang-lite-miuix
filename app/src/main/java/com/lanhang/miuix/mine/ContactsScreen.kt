@@ -93,7 +93,7 @@ private object BranchLevelCache {
 /**
  * 通讯录。
  *
- * 架构对齐官方客户端（反编译 `cn.rongcloud.rce.lib.OrganizationTask`）：
+ * 架构对齐官方客户端的组织架构接口：
  * 组织架构是**一棵树**（`/departments/tree` 一次性下发 1500+ 节点），
  * 点某一级再拉它的子部门 + 成员（`/departments/{id}/branches`，带 offset/limit 分页）。
  * 所以这里也是三层：根节点列表 → 部门（可逐级下钻）→ 成员资料卡。

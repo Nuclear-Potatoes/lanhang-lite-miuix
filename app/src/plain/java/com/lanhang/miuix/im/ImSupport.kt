@@ -23,7 +23,7 @@ object ImSupport {
 
     const val ENABLED: Boolean = false
 
-    /** 通讯录入口是否可见（自用版 / 演示版可见，保守版隐藏） */
+    /** 通讯录入口是否可见（部分变体可见，本变体隐藏） */
     const val CONTACTS_ENABLED: Boolean = false
 
     fun onAppCreate() {}

@@ -37,7 +37,7 @@
         android:theme="@style/Theme.LanhangLite"
         android:usesCleartextTraffic="true"
         android:enableOnBackInvokedCallback="false">
-        <!-- 私信用的融云 PushReceiver 覆盖声明只在自用版清单里（src/self/AndroidManifest.xml） -->
+        <!-- 变体专用的组件覆盖声明放在各自的清单里，主清单只保留公共部分 -->
         <receiver
             android:name=".widget.ScheduleWidgetProvider"
             android:exported="true"

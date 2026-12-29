@@ -25,6 +25,7 @@ import com.lanhang.miuix.net.MiniappApi
 import com.lanhang.miuix.schedule.ScheduleFragment
 import com.lanhang.miuix.mine.MineFragment
 import com.lanhang.miuix.session.Session
+import com.lanhang.miuix.settings.MyAvatarGuard
 import com.lanhang.miuix.ui.miuix.LanhangMiuixTheme
 import com.lanhang.miuix.ui.miuix.isNightMode
 import com.lanhang.miuix.ui.shell.LanhangBottomBar
@@ -295,6 +296,9 @@ class MainActivity : AppCompatActivity() {
         // 2026-11-15 第八十三轮：回到前台就恢复私信心跳（并在必要时补一次刷新/重连），
         // 后台期间心跳是停的 —— 靠融云自己的长连接与推送，不额外耗电。
         ImSupport.onForeground()
+        // 第一百一十五轮：学校组织架构同步可能把服务端头像改回原图，
+        // 而进程内不会重复拉本人资料，这里按 30 分钟节流主动校验一次（未锁定自定义头像时什么都不做）
+        MyAvatarGuard.checkAndRepush()
     }
 
     override fun onPause() {
@@ -703,6 +707,8 @@ class MainActivity : AppCompatActivity() {
         com.lanhang.miuix.net.MomentsApi.logout()
         // 第九十二轮：好友申请台账 / 私信连接与通知按账号隔离（保守版为空实现）
         ImSupport.onLogout()
+        // 第一百一十六轮：工作圈本地缓存按账号隔离，退出登录就清掉，免得下一个账号看到上一个人的帖子
+        com.lanhang.miuix.moments.DeletedFeedGuard.clear()
         cacheDir.deleteRecursively()
         com.lanhang.miuix.widget.ScheduleWidgetUpdater.updateAll(applicationContext)
         startActivity(android.content.Intent(this, LoginActivity::class.java))

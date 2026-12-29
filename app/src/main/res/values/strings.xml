@@ -207,6 +207,20 @@
     <string name="moments_publish_hint">分享点什么…</string>
     <string name="moments_add_image">＋ 添加图片</string>
     <string name="moments_publish_title">发表动态</string>
+    <string name="avatar_change">修改头像</string>
+    <string name="avatar_restore">恢复原版头像</string>
+    <string name="avatar_restore_confirm">恢复为学校证件照？本机保存的自定义头像会被删除。</string>
+    <string name="avatar_restore_ok">已恢复原版头像</string>
+    <string name="avatar_restore_partial">本机已恢复，服务端写入失败，稍后会自动重试</string>
+    <string name="avatar_uploading">正在上传头像…</string>
+    <string name="avatar_upload_ok">头像已更新</string>
+    <string name="avatar_upload_failed">头像更新失败：%1$s</string>
+    <string name="avatar_read_failed">图片读取失败，请换一张试试</string>
+    <string name="avatar_confirm_title">使用这张图片作为头像？</string>
+    <string name="avatar_confirm_use">使用</string>
+    <string name="avatar_no_user">当前登录态缺少用户 ID，请重新登录</string>
+    <string name="moments_feed_detail_title">动态详情</string>
+    <string name="moments_feed_unavailable">这条动态可能已被删除或不可见</string>
     <string name="moments_publish">发表</string>
     <string name="moments_publish_images">图片</string>
     <string name="moments_draft_title">保存草稿？</string>
@@ -381,9 +395,11 @@
     <string name="messages_refresh">刷新</string>
     <string name="messages_loading">正在加载消息…</string>
     <string name="messages_load_failed">消息加载失败</string>
-    <string name="messages_empty">还没有收到评论或赞</string>
-    <string name="messages_action_comment">评论了你</string>
+    <string name="messages_empty">还没有收到评论或赞</string>    <string name="messages_action_comment">评论了你</string>
     <string name="messages_action_like">赞了你的动态</string>
+    <!-- 第一百一十六轮：别人的帖子上的互动，不能写成「你的动态」 -->
+    <string name="messages_action_comment_other">评论了动态</string>
+    <string name="messages_action_like_other">赞了动态</string>
     <string name="messages_just_now">刚刚</string>
     <string name="messages_minutes_ago">%1$d 分钟前</string>
     <string name="messages_hours_ago">%1$d 小时前</string>
@@ -756,6 +772,10 @@
 <string name="moments_search_loading">正在往前多翻一些动态…（已 %1$d / %2$d 条）</string>
 <string name="moments_search_loading_short">正在往前多翻一些动态…（已 %1$d 条）</string>
 <string name="moments_search_pool_failed">补充动态失败，点这里重试</string>
+    <string name="moments_search_more">继续上滑搜索更早的动态</string>
+    <string name="moments_search_more_loading">正在搜索更早的动态…</string>
+    <!-- 被删除/隐藏但仍从本地缓存显示的动态 -->
+    <string name="moments_deleted_tag">[已删除]</string>
     <string name="moments_search_open_post">查看</string>
 
     <string name="moments_filter_title">工作圈过滤</string>

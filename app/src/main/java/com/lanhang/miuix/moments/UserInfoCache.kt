@@ -5,6 +5,8 @@ import com.lanhang.miuix.R
 import com.lanhang.miuix.net.RceApi
 import com.lanhang.miuix.net.StaffBrief
 import com.lanhang.miuix.schedule.AppContext
+import com.lanhang.miuix.session.Session
+import com.lanhang.miuix.settings.MyAvatarGuard
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -128,7 +130,9 @@ object UserInfoCache {
 
     fun get(id: String?): StaffBrief? {
         preload()
-        return id?.let { cache[it] }
+        val brief = id?.let { cache[it] } ?: return null
+        // 第一百一十三轮：本人头像被本地锁定后，所有读缓存的地方都拿到本地 file:// 地址
+        return if (id == Session.userId) MyAvatarGuard.applyToBrief(brief) else brief
     }
 
     /** 已经从批量接口拿到过的人（避免同一批数据反复请求） */
@@ -162,6 +166,8 @@ object UserInfoCache {
         }
         bump()
         saveSoon()
+        // 第一百一十三轮：本人资料回来时检查头像是否被组织架构同步改回，是则后台写回
+        if (id == Session.userId) MyAvatarGuard.onServerBrief(incoming)
     }
 
     fun nameOf(id: String?): String = get(id)?.name?.takeIf { it.isNotBlank() }

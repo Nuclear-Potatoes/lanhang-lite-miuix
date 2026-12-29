@@ -84,7 +84,12 @@ object UpdatePrompt {
         inFlight = true
         onChecking(true)
         scope.launch {
-            val result = withContext(Dispatchers.IO) { UpdateChecker.check(currentVersion) }
+            // 目标仓库与变体由各变体的 UpdateSource 提供：
+            // 只认附件名以 -<flavor>.apk 结尾的 release，
+            // 免得某个 release 只挂了别的变体的包时把用户引到包名不同的应用上。
+            val result = withContext(Dispatchers.IO) {
+                UpdateChecker.check(currentVersion)
+            }
             inFlight = false
             onChecking(false)
             // 日志里用固定标签而不是 javaClass.simpleName：release 走 R8，类名会被混淆成 a/b/e

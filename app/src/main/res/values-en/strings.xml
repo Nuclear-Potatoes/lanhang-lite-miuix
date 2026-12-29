@@ -207,6 +207,20 @@
     <string name="moments_draft_discard">Discard</string>
     <string name="moments_publish_tip">Up to 9 photos. Tap one to preview</string>
     <string name="moments_publish_title">New post</string>
+    <string name="avatar_change">Change photo</string>
+    <string name="avatar_restore">Restore school photo</string>
+    <string name="avatar_restore_confirm">Restore your school ID photo? The custom photo saved on this device will be deleted.</string>
+    <string name="avatar_restore_ok">School photo restored</string>
+    <string name="avatar_restore_partial">Restored on this device; server write failed and will retry later</string>
+    <string name="avatar_uploading">Uploading photo…</string>
+    <string name="avatar_upload_ok">Profile photo updated</string>
+    <string name="avatar_upload_failed">Failed to update photo: %1$s</string>
+    <string name="avatar_read_failed">Could not read the image, please try another one</string>
+    <string name="avatar_confirm_title">Use this image as your profile photo?</string>
+    <string name="avatar_confirm_use">Use</string>
+    <string name="avatar_no_user">Missing user ID in the current session, please sign in again</string>
+    <string name="moments_feed_detail_title">Post details</string>
+    <string name="moments_feed_unavailable">This post may have been deleted or is no longer visible</string>
     <string name="moments_publish_reorder_hint">Long-press a photo to drag and reorder</string>
     <string name="moments_publish">Post</string>
     <string name="moments_publish_empty">Add some text or photos first</string>
@@ -358,6 +372,8 @@
     <string name="messages_empty">No comments or likes yet</string>
     <string name="messages_action_comment">commented on your post</string>
     <string name="messages_action_like">liked your post</string>
+    <string name="messages_action_comment_other">commented on a post</string>
+    <string name="messages_action_like_other">liked a post</string>
     <string name="messages_just_now">just now</string>
     <string name="messages_minutes_ago">%1$d min ago</string>
     <string name="messages_hours_ago">%1$d h ago</string>
@@ -616,6 +632,9 @@
 <string name="moments_search_loading">Loading more posts… (%1$d / %2$d)</string>
 <string name="moments_search_loading_short">Loading more posts… (%1$d)</string>
 <string name="moments_search_pool_failed">Couldn\'t load more posts. Tap to retry</string>
+    <string name="moments_search_more">Keep scrolling to search older posts</string>
+    <string name="moments_search_more_loading">Searching older posts…</string>
+    <string name="moments_deleted_tag">[deleted]</string>
     <string name="moments_search_open_post">View</string>
 
     <string name="moments_filter_title">Moments filter</string>

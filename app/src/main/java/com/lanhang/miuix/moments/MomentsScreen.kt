@@ -157,6 +157,8 @@ fun MomentsScreen(
     /** 从「消息」点帖子进来时要定位的 feed_id；滚到之后由宿主清空 */
     focusFeedId: String? = null,
     onFocusConsumed: () -> Unit = {},
+    /** 是否套下拉刷新（单条动态详情页不需要，避免出现一直转的「正在刷新…」） */
+    pullRefresh: Boolean = true,
 ) {
     var commentTarget by remember { mutableStateOf<Pair<MomentItem, String?>?>(null) }
     var commentText by remember { mutableStateOf("") }
@@ -206,15 +208,9 @@ fun MomentsScreen(
     }
 
     // 不透明根：切 Tab / 发表页推入时两页会重叠，透明根会透出下层
-    Box(modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.background)) {
-        PullToRefresh(
-            isRefreshing = refreshing,
-            onRefresh = onRefresh,
-            refreshTexts = refreshTexts(),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                when {
+    val listContent: @Composable () -> Unit = {
+        Box(modifier = Modifier.fillMaxSize()) {
+            when {
                     // 有表头时（个人主页 / 相册）：资料卡要先出来，加载态和空态放进列表里，
                     // 不能整页盖一个转圈，否则刚点进来的那一瞬间只剩一个加载圈。
                     //
@@ -343,8 +339,21 @@ fun MomentsScreen(
                             }
                         }
                     }
-                }
             }
+        }
+    }
+    Box(modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.background)) {
+        if (pullRefresh) {
+            PullToRefresh(
+                isRefreshing = refreshing,
+                onRefresh = onRefresh,
+                refreshTexts = refreshTexts(),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                listContent()
+            }
+        } else {
+            listContent()
         }
 
         if (showFab) {
@@ -512,6 +521,8 @@ private fun MomentCard(
 
     val user = UserInfoCache.get(item.feed.user_id)
     val name = user?.name ?: stringResource(R.string.moments_anonymous)
+    // 第一百一十六轮：本地缓存里被判为已删除/隐藏的帖子，姓名旁标 [已删除]
+    val deleted = DeletedFeedGuard.ENABLED && item.feed.feed_id in DeletedFeedGuard.deletedIds
     val sub = listOfNotNull(user?.depart_name, user?.duty_name)
         .mapNotNull { it.cleanOrgName() }
         .joinToString(" · ")
@@ -541,17 +552,29 @@ private fun MomentCard(
                 )
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = name,
-                        style = MiuixTheme.textStyles.headline2,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        // 点姓名 → 个人主页（评论区里的姓名早就可以点，这里补齐）
-                        modifier = Modifier.clickable {
-                            item.feed.user_id?.let(onOpenProfile)
-                        },
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = name,
+                            style = MiuixTheme.textStyles.headline2,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            // 点姓名 → 个人主页（评论区里的姓名早就可以点，这里补齐）
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .clickable {
+                                    item.feed.user_id?.let(onOpenProfile)
+                                },
+                        )
+                        if (deleted) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.moments_deleted_tag),
+                                style = MiuixTheme.textStyles.footnote2,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                    }
                     if (sub.isNotEmpty()) {
                         Text(
                             text = sub,

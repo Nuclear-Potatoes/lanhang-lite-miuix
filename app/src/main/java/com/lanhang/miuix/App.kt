@@ -47,7 +47,7 @@ class App : Application() {
         if (BuildConfig.DEMO) {
             com.lanhang.miuix.demo.DemoData.seed()
         }
-        // 私信（自用版）：通知设置初始化等；保守版 / 演示版为空实现
+        // 私信：通知设置初始化等；由变体实现提供，未启用的变体为空实现
         com.lanhang.miuix.im.ImSupport.onAppCreate()
         // 每次冷启动对一次账：应用更新、改过时区、上次排定失败都靠这一步自愈
         com.lanhang.miuix.schedule.ClassReminder.rearm(this)

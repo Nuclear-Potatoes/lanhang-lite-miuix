@@ -17,7 +17,7 @@ import com.lanhang.miuix.net.StaffSearchHit
  * （[MinePage.PROFILE_OTHER]），通讯录会离开组合，所以下钻栈与已加载的树不能再放在
  * `remember` 里，必须由 [MineScreen] 记住并传进来。
  *
- * 2026-12 双版本拆分：状态类留在 main 源集（`ContactsScreen` 自身已随通讯录迁到 self），
+ * 2026-12 双版本拆分：状态类留在 main 源集（`ContactsScreen` 放在另一份源集里），
  * 「我的」页栈与顶栏返回逻辑仍按变体无关的方式持有它。
  */
 @Stable

@@ -45,6 +45,7 @@ import com.lanhang.miuix.moments.UserInfoCache
 import com.lanhang.miuix.net.InteractionMessage
 import com.lanhang.miuix.net.MomentsApi
 import com.lanhang.miuix.moments.InteractionFilter
+import com.lanhang.miuix.session.Session
 import com.lanhang.miuix.ui.miuix.LanhangAvatar
 import com.lanhang.miuix.ui.miuix.LoadFailedHint
 import com.lanhang.miuix.ui.miuix.LanhangIcons
@@ -98,6 +99,8 @@ fun MessagesScreen(
     var filter by remember { mutableIntStateOf(FILTER_ALL) }
     var unread by remember { mutableStateOf<Set<String>>(emptySet()) }
     var excerpt by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    /** 这一批互动里「帖子作者是我」的 feedId 集合：决定行内文案说「你的动态」还是「动态」 */
+    var mineFeeds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     LaunchedEffect(revision) {
         messages = null
@@ -132,11 +135,12 @@ fun MessagesScreen(
                     pageMore = next.size >= PAGE_SIZE
                     pages++
                 }
-                val (list, texts) = keepMyFeeds(raw)
+                val kept = keepMyFeeds(raw)
+                val list = kept.messages
                 android.util.Log.i(
                     "MomentMsg",
                     "首屏 pages=$pages raw=${raw.size} kept=${list.size} cursor=$pageCursor" +
-                        " more=$pageMore 全部互动=" +
+                        " mine=${kept.mineFeedIds.size} more=$pageMore 全部互动=" +
                         com.lanhang.miuix.moments.MomentMessageScope.allInteractions,
                 )
                 UserInfoCache.resolve(list.map { it.userId } + list.mapNotNull { it.replyTo })
@@ -147,9 +151,10 @@ fun MessagesScreen(
                 // 这里把服务端当前的未读 id 全记进本机台账，「我的」页的角标随之清零
                 // （列表里那几条未读高亮仍按 unreadIds 显示，是一次性的视觉提示，不影响角标）。
                 MessageReadStore.markSeen(unreadIds)
-                val kept = list.map { it.messageId }.toSet()
+                val keptIds = list.map { it.messageId }.toSet()
                 Loaded(
-                    list, texts, unreadIds.filter { it in kept }.toSet(),
+                    list, kept.texts, kept.mineFeedIds,
+                    unreadIds.filter { it in keptIds }.toSet(),
                     pageCursor, pageMore,
                 )
             }
@@ -157,6 +162,7 @@ fun MessagesScreen(
         result.onSuccess { loaded ->
             messages = loaded.messages
             excerpt = loaded.texts
+            mineFeeds = loaded.mineFeedIds
             unread = loaded.unreadIds
             cursor = loaded.cursor
             more = loaded.more
@@ -173,20 +179,22 @@ fun MessagesScreen(
         val result = runCatching {
             withContext(Dispatchers.IO) {
                 val raw = MomentsApi.getHistoryMessages(last, PAGE_SIZE)
-                val (list, texts) = keepMyFeeds(raw)
+                val kept = keepMyFeeds(raw)
+                val list = kept.messages
                 android.util.Log.i(
                     "MomentMsg",
                     "翻页 from=$last raw=${raw.size} kept=${list.size}" +
-                        " next=${raw.lastOrNull()?.messageId}",
+                        " mine=${kept.mineFeedIds.size} next=${raw.lastOrNull()?.messageId}",
                 )
                 UserInfoCache.resolve(list.map { it.userId })
-                Loaded(list, texts, emptySet(), raw.lastOrNull()?.messageId,
+                Loaded(list, kept.texts, kept.mineFeedIds, emptySet(), raw.lastOrNull()?.messageId,
                     raw.size >= PAGE_SIZE)
             }
         }
         result.onSuccess { loaded ->
             messages = (messages ?: emptyList()) + loaded.messages
             excerpt = excerpt + loaded.texts
+            mineFeeds = mineFeeds + loaded.mineFeedIds
             cursor = loaded.cursor ?: cursor
             more = loaded.more
         }
@@ -254,6 +262,7 @@ fun MessagesScreen(
                     items(shown, key = { it.messageId }) { message ->
                         MessageRow(
                             message = message,
+                            mine = message.feedId in mineFeeds,
                             unread = unread.contains(message.messageId),
                             excerpt = excerpt[message.feedId],
                             onOpen = { onOpenMoments(message.feedId) },
@@ -292,6 +301,8 @@ fun MessagesScreen(
 @Composable
 private fun MessageRow(
     message: InteractionMessage,
+    /** 这条互动挂在「我发的帖子」上吗：决定文案说「你的动态」还是单纯的「动态」 */
+    mine: Boolean,
     unread: Boolean,
     excerpt: String?,
     onOpen: () -> Unit,
@@ -337,10 +348,15 @@ private fun MessageRow(
                     )
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        text = if (message.isComment) {
-                            stringResourceSafe(R.string.messages_action_comment)
-                        } else {
-                            stringResourceSafe(R.string.messages_action_like)
+                        text = when {
+                            message.isComment && mine ->
+                                stringResourceSafe(R.string.messages_action_comment)
+                            message.isComment ->
+                                stringResourceSafe(R.string.messages_action_comment_other)
+                            mine ->
+                                stringResourceSafe(R.string.messages_action_like)
+                            else ->
+                                stringResourceSafe(R.string.messages_action_like_other)
                         },
                         style = MiuixTheme.textStyles.footnote2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -427,22 +443,42 @@ private fun FilterPill(text: String, selected: Boolean, onClick: () -> Unit) {
  * 那条动态又有别人评论，我也会收到一条 —— 那不是「我的消息」。这里按帖子作者判：只看 `user_id`
  * 是我自己的帖子。取不到帖子信息（例如接口失败）时**原样返回**，宁可多显示也不能把消息全吞掉。
  */
-private fun keepMyFeeds(raw: List<InteractionMessage>): Pair<List<InteractionMessage>, Map<String, String>> {
+/**
+ * 按「显示全部互动」的设置决定保留哪些互动，并顺手算出这批里哪些帖子是我发的。
+ *
+ * 第一百一十六轮：打开「显示全部互动消息」后列表里会出现别人的动态，
+ * 行内一律写「赞了你的动态 / 评论了你」会张冠李戴，所以把「我的帖子」集合一起带出去。
+ */
+private fun keepMyFeeds(raw: List<InteractionMessage>): Kept {
     val feeds = InteractionFilter.feedsOf(raw)
     val texts = feeds.associate { feed -> feed.feed_id.orEmpty() to feedText(feed.content) }
+    val me = Session.userId
+    val mineFeedIds = if (me.isBlank()) {
+        emptySet()
+    } else {
+        feeds.filter { it.user_id == me }.mapNotNull { it.feed_id }.toSet()
+    }
     // 第一百零八轮：设置里可以切到「显示全部互动」——那时不做作者判断，服务端返回什么都留下
     val kept = if (com.lanhang.miuix.moments.MomentMessageScope.allInteractions) {
         raw
     } else {
         InteractionFilter.keepMine(raw, feeds)
     }
-    return kept to texts
+    return Kept(kept, texts, mineFeedIds)
 }
+
+/** 一次解析的结果：留下的互动 + 帖子摘要 + 属于我的帖子 id */
+private data class Kept(
+    val messages: List<InteractionMessage>,
+    val texts: Map<String, String>,
+    val mineFeedIds: Set<String>,
+)
 
 /** 一次加载的结果（含翻页游标：用服务端原始列表的最后一条，过滤后也不会卡住翻页） */
 private data class Loaded(
     val messages: List<InteractionMessage>,
     val texts: Map<String, String>,
+    val mineFeedIds: Set<String>,
     val unreadIds: Set<String>,
     val cursor: String?,
     val more: Boolean,

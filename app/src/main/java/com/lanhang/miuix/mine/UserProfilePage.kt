@@ -17,6 +17,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
+import com.lanhang.miuix.settings.MyAvatarGuard
 import com.lanhang.miuix.ui.miuix.CardActionChip
 import com.lanhang.miuix.R
 import com.lanhang.miuix.im.ImSupport
@@ -116,11 +124,17 @@ fun ProfileHeader(
     val department = staff?.depart_name.cleanOrgName() ?: staff?.org.cleanOrgName()
     // 头像统一用证件照：/staffs/{id} 偶尔不带 portrait_url，就回落到工作圈的批量接口缓存，
     // 保证「个人主页」和「工作圈里那条动态」是同一张脸
-    val avatarUrl = listOfNotNull(
-        staff?.portraitUrl,
-        UserInfoCache.get(fallbackId)?.portrait_url,
-        if (isSelf) Session.avatarUrl else null,
-    ).firstOrNull { it.isNotBlank() }
+    var avatarTick by remember { mutableIntStateOf(0) }
+    // 第一百一十三轮：本人头像本地锁定后优先用本地文件，
+    // 避开「学校组织架构同步把头像改回旧图」和「校外/流量下内网照片地址加载不出来」
+    val avatarUrl = remember(staff, avatarTick, UserInfoCache.revision) {
+        listOfNotNull(
+            if (isSelf) MyAvatarGuard.selfDisplayUrl() else null,
+            staff?.portraitUrl,
+            UserInfoCache.get(fallbackId)?.portrait_url,
+            if (isSelf) Session.avatarUrl else null,
+        ).firstOrNull { it.isNotBlank() }
+    }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Card(
@@ -154,6 +168,10 @@ fun ProfileHeader(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(top = 2.dp),
                             )
+                        }
+                        if (isSelf) {
+                            Spacer(Modifier.height(6.dp))
+                            SelfAvatarActions(onChanged = { avatarTick++ })
                         }
                     }
                 }
@@ -222,5 +240,49 @@ private fun ProfileInfoRow(label: String, value: String) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
+    }
+}
+
+/**
+ * 本人资料卡的「修改头像 / 恢复原版头像」（第一百一十三轮）。
+ *
+ * 选图 → 居中裁方预览 → 确认上传；上传成功后由 [MyAvatarGuard] 锁定本地显示。
+ * 已锁定过自定义头像时才显示「恢复原版」。
+ * 2026-12-28：整条流程抽到 [AvatarEditHost]，这里只保留个人主页的文字按钮外观。
+ */
+@Composable
+private fun SelfAvatarActions(onChanged: () -> Unit) {
+    AvatarEditHost(onChanged = onChanged) { actions ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.avatar_change),
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.primary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(enabled = !actions.busy) { actions.pick() }
+                    .padding(vertical = 2.dp),
+            )
+            if (actions.pinned) {
+                Spacer(Modifier.width(14.dp))
+                Text(
+                    text = stringResource(R.string.avatar_restore),
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(enabled = !actions.busy) { actions.restoreOriginal() }
+                        .padding(vertical = 2.dp),
+                )
+            }
+            if (actions.busy) {
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    text = stringResource(R.string.avatar_uploading),
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
+        }
     }
 }

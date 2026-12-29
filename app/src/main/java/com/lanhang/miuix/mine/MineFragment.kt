@@ -39,6 +39,7 @@ import com.lanhang.miuix.settings.Diagnostics
 import com.lanhang.miuix.session.AppLanguage
 import com.lanhang.miuix.schedule.AppContext
 import com.lanhang.miuix.session.Session
+import com.lanhang.miuix.settings.MyAvatarGuard
 import com.lanhang.miuix.ui.MainActivity
 import com.lanhang.miuix.moments.CommentEntry
 import com.lanhang.miuix.moments.ImagePreviewActivity
@@ -215,6 +216,7 @@ class MineFragment : Fragment() {
                     onDebugSchedule = { (activity as? com.lanhang.miuix.ui.MainActivity)?.debugSchedule() },
                     onLogout = { confirmLogout() },
                     onRefreshIdCard = { refreshIdCard() },
+                    onAvatarChanged = { render() },
                     onRefreshSelf = { loadSelf(reset = true) },
                     onLoadMoreSelf = { loadSelf(reset = false) },
                     onLike = { selfLike(it) },
@@ -283,7 +285,8 @@ class MineFragment : Fragment() {
         val staffNo = staff?.staffNo?.takeIf { it.isNotBlank() }
             ?: Session.staffNo.ifBlank { Session.username }
         val department = cleanDepartment(staff?.depart_name, staff?.org, Session.department)
-        val avatar = staff?.portraitUrl.orEmpty().ifBlank { Session.avatarUrl }
+        val avatar = MyAvatarGuard.selfDisplayUrl()
+            ?: staff?.portraitUrl.orEmpty().ifBlank { Session.avatarUrl }
         uiState = uiState.copy(
             page = stack.last().page,
             themeLabel = currentThemeLabel(),
@@ -599,7 +602,7 @@ class MineFragment : Fragment() {
             if (staff != null) {
                 Session.staffNo = staff.staffNo.orEmpty()
                 Session.department = cleanDepartment(staff.depart_name, staff.org, "")
-                Session.avatarUrl = staff.portraitUrl.orEmpty()
+                Session.avatarUrl = MyAvatarGuard.selfDisplayUrl() ?: staff.portraitUrl.orEmpty()
                 Session.email = staff.email.orEmpty()
                 // 自己发过的动态要显示我的头像和姓名：顺手塞进工作圈的用户缓存
                 val uid = staff.id

@@ -25,7 +25,7 @@ import com.lanhang.miuix.session.Session
  * 演示版（productFlavor = demo）的全部测试数据。
  *
  * 所有数据都在内存里生成，**不发起任何网络请求**；调用点统一用 [BuildConfig.DEMO]
- * 判断后再取这里的数据，self / plain 两个版本完全不受影响。
+ * 判断后再取这里的数据，正式版完全不受影响。
  */
 object DemoData {
 

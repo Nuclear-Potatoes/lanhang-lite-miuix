@@ -42,6 +42,9 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.ui.res.stringResource
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -81,6 +84,12 @@ fun MomentSearchScreen(
     /** 搜索池上限，仅用于文案（0 = 不显示上限） */
     poolLimit: Int = 0,
     onRetryPool: () -> Unit = {},
+    /** 池子还有更早的动态可以继续往前搜（第一百一十六轮） */
+    canSearchMore: Boolean = false,
+    /** 正在往前补搜索池：底部提示改成「正在搜索」，并且不再重复触发 */
+    searchingMore: Boolean = false,
+    /** 继续往前搜：上限 +200，接着已有池子往前翻（滚到底部或点提示文字都会触发） */
+    onSearchMore: () -> Unit = {},
     onOpenPost: (MomentItem) -> Unit = {},
     onImage: (List<String>, List<String>, Int, Rect?) -> Unit = { _, _, _, _ -> },
     listState: LazyListState = rememberLazyListState(),
@@ -140,6 +149,20 @@ fun MomentSearchScreen(
                     .clickable { onRetryPool() },
             )
         }
+        // 第一百一十六轮（第二版）：底部提示常驻，滚到列表末尾继续上滑就自动往前搜，
+        // 不再需要点一下才动；点提示文字同样有效，给不方便上滑的场景留个出口。
+        val atBottom by remember {
+            derivedStateOf {
+                val info = listState.layoutInfo
+                if (info.totalItemsCount == 0) return@derivedStateOf false
+                // 必须是「用户已经往下滑过、并且现在滑不动了」：
+                // 只看最后一条可见项的话，结果不满一屏时会一进页面就自动连发请求
+                listState.canScrollBackward && !listState.canScrollForward
+            }
+        }
+        LaunchedEffect(atBottom, canSearchMore, searchingMore) {
+            if (atBottom && canSearchMore && !searchingMore) onSearchMore()
+        }
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp),
@@ -156,6 +179,15 @@ fun MomentSearchScreen(
                     onImage = onImage,
                 )
             }
+            // 一条都没搜到：直接给底部提示，让用户能继续往前翻
+            if (results.isEmpty() && words.isNotEmpty() && (canSearchMore || searchingMore)) {
+                item("searchMoreEmpty") {
+                    SearchMoreFooter(
+                        searching = searchingMore,
+                        onClick = onSearchMore,
+                    )
+                }
+            }
             if (results.isNotEmpty()) {
                 item("scope") {
                     Text(
@@ -164,11 +196,45 @@ fun MomentSearchScreen(
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         modifier = Modifier.padding(start = 28.dp, end = 28.dp, top = 8.dp),
                     )
+                    // 底部提示一直展示（还有更早的动态可搜时），滑到这儿就自动继续
+                    if (canSearchMore || searchingMore) {
+                        SearchMoreFooter(
+                            searching = searchingMore,
+                            onClick = onSearchMore,
+                        )
+                    }
                     Spacer(Modifier.height(8.dp))
                 }
             }
         }
     }
+}
+
+/**
+ * 蓝色「继续上滑搜索」提示（第一百一十六轮）。
+ *
+ * 常驻在搜索结果底部：滑到列表末尾再继续上滑就自动往前搜一批更早的动态，
+ * 点这行文字也能触发（给不方便上滑的场景留个出口）。
+ * 正在补池子时显示「正在搜索」，避免看起来像卡住。
+ */
+@Composable
+private fun SearchMoreFooter(searching: Boolean, onClick: () -> Unit) {
+    Text(
+        text = stringResource(
+            if (searching) R.string.moments_search_more_loading else R.string.moments_search_more
+        ),
+        style = MiuixTheme.textStyles.body2,
+        color = if (searching) {
+            MiuixTheme.colorScheme.onSurfaceVariantSummary
+        } else {
+            MiuixTheme.colorScheme.primary
+        },
+        modifier = Modifier
+            .padding(start = 28.dp, end = 28.dp, top = 10.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(enabled = !searching, onClick = onClick)
+            .padding(vertical = 6.dp),
+    )
 }
 
 /**

@@ -76,6 +76,12 @@ private const val TAB_LIST_KEY = "tab_moments"
 private const val SEARCH_POOL_LIMIT = 500
 
 /**
+ * 「点我继续搜索」每次追加的条数（第一百一十六轮）：
+ * 池子被 [SEARCH_POOL_LIMIT] 截断后再往前多翻这么多，一直点就一直往前找。
+ */
+private const val SEARCH_POOL_STEP = 200
+
+/**
  * 搜索池每页请求条数。
  *
  * [MomentsApi.PAGE_SIZE] 是 10（动态流一屏的量，翻 50 页才能到 500，太慢），
@@ -110,6 +116,16 @@ class MomentsFragment : Fragment() {
     private var searchPoolLoading by mutableStateOf(false)
     private var searchPoolEnded by mutableStateOf(false)
     private var searchPoolFailed by mutableStateOf(false)
+    /**
+     * 池子是被「上限」截断的（[searchPoolLimit] 条），而不是服务端真的没有更早的动态了。
+     *
+     * 第一百一十六轮：用户要求「在页面底部或搜不到时显示『点我继续搜索』，
+     * 点了往前再多搜 200 条」。只有被上限截断时才给这个入口 —— 真到底了还提示
+     * 就是骗点击。
+     */
+    private var searchPoolFull by mutableStateOf(false)
+    /** 当前搜索池的上限：初始 [SEARCH_POOL_LIMIT]，每点一次「继续搜索」加 [SEARCH_POOL_STEP] */
+    private var searchPoolLimit by mutableIntStateOf(SEARCH_POOL_LIMIT)
     private var searchPoolJob: kotlinx.coroutines.Job? = null
 
     /** 点赞/评论会改 MomentItem 里的普通可变列表，靠它触发重组 */
@@ -161,6 +177,16 @@ class MomentsFragment : Fragment() {
     /** 「消息」里点帖子时要定位的 feed_id（滚动到就清空） */
     private var focusFeedId by mutableStateOf<String?>(null)
 
+    // ---- 单条动态页（第一百一十一轮）----
+    //
+    // 用户：「消息页点某人赞了我的动态，要能看到原动态」。
+    // 原实现只在已加载的列表里滚动查找，找不到就连续翻页，翻满 12 页或已到底就静默放弃 ——
+    // 旧动态几乎必然看不到。现在本地没有这条时直接用 /feed/batch 单条拉取，开二级页展示。
+    private var singleFeedId by mutableStateOf<String?>(null)
+    private var singleFeed by mutableStateOf<MomentItem?>(null)
+    private var singleLoading by mutableStateOf(false)
+    private var singleFailed by mutableStateOf<String?>(null)
+
     /** 物理返回键：发表页里先退页面 */
     private val backCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
@@ -168,6 +194,7 @@ class MomentsFragment : Fragment() {
                 MomentPage.PUBLISH -> closePublish()
                 MomentPage.PROFILE -> closeProfile()
                 MomentPage.SEARCH -> closeSearch()
+                MomentPage.SINGLE -> closeSingle()
                 else -> Unit
             }
         }
@@ -330,7 +357,11 @@ class MomentsFragment : Fragment() {
                             poolLoading = searchPoolLoading,
                             poolEnded = searchPoolEnded,
                             poolFailed = searchPoolFailed,
-                            poolLimit = SEARCH_POOL_LIMIT,
+                            poolLimit = searchPoolLimit,
+                            /** 还有更早的动态可搜：底部提示常驻，滑到底自动往前搜 */
+                            canSearchMore = !searchPoolEnded || searchPoolFull,
+                            searchingMore = searchPoolLoading,
+                            onSearchMore = { continueSearch() },
                             onRetryPool = {
                                 searchPoolFailed = false
                                 ensureSearchPool()
@@ -352,12 +383,38 @@ class MomentsFragment : Fragment() {
                             },
                         )
 
+                        MomentPage.SINGLE -> MomentsScreen(
+                            items = listOfNotNull(singleFeed),
+                            loading = singleLoading,
+                            refreshing = false,
+                            pullRefresh = false,
+                            ended = true,
+                            emptyText = singleFailed,
+                            loadFailed = singleFailed != null,
+                            onRetry = { singleFeedId?.let { loadSingle(it) } },
+                            revision = revision,
+                            onRefresh = { singleFeedId?.let { loadSingle(it) } },
+                            onLoadMore = {},
+                            onLike = { toggleLike(it) },
+                            onPostComment = { item, replyTo, text -> postComment(item, replyTo, text) },
+                            onDeleteComment = { item, comment -> deleteComment(item, comment) },
+                            onDeletePost = { item -> deletePost(item) },
+                            onImage = { urls, thumbs, index, rect ->
+                                ImagePreviewActivity.start(requireContext(), urls, index, rect, thumbs)
+                            },
+                            onOpenPublish = { openPublish() },
+                            onOpenProfile = { openProfile(it) },
+                            showFab = false,
+                        )
+
                         else -> MomentsScreen(
                             filteredCount = feedHidden,
                             listState = feedListState,
                             focusFeedId = focusFeedId,
                             onFocusConsumed = { focusFeedId = null },
-                            items = feedVisible,
+                            // 第一百一十六轮：本地缓存里被删除/隐藏的动态按下发时间插回来，
+                            // 卡片上读 DeletedFeedGuard.deletedIds 打 [已删除]；未开启时原样返回
+                            items = DeletedFeedGuard.merge(feedVisible),
                             loading = loading,
                 loadFailed = loadFailed,
                 onRetry = { load(reset = true) },
@@ -435,6 +492,11 @@ class MomentsFragment : Fragment() {
                 { closeSearch() },
             )
 
+            MomentPage.SINGLE -> act.showToolbarSub(
+                getString(R.string.moments_feed_detail_title),
+                { closeSingle() },
+            )
+
             // 列表页：右上角一颗搜索按钮（用户第三十一轮要求「工作圈搜索在顶栏加一个搜索按钮」）
             else -> act.showToolbarMain(
                 getString(R.string.tab_moments),
@@ -450,9 +512,14 @@ class MomentsFragment : Fragment() {
         openProfile(userId)
     }
 
-    /** 「消息」里点帖子内容：切回动态流，并把这条动态滚进视野（找不到会继续翻页） */
+    /** 「消息」里点帖子内容：本地列表里有就滚过去；没有就单独拉这一条（见 [openSingleFeed]） */
     fun openFeed(feedId: String) {
         if (!isAdded || view == null || feedId.isBlank()) return
+        val local = items.indexOfFirst { it.feed.feed_id == feedId }
+        if (local < 0) {
+            openSingleFeed(feedId)
+            return
+        }
         if (page != MomentPage.LIST) {
             page = MomentPage.LIST
             backCallback.isEnabled = false
@@ -460,6 +527,69 @@ class MomentsFragment : Fragment() {
         focusFeedId = feedId
         syncToolbar()
         if (items.isEmpty()) load(reset = true)
+    }
+
+    /** 单条拉取并展示（动态不在本地列表里时） */
+    private fun openSingleFeed(feedId: String) {
+        if (!isAdded || view == null) return
+        saveFeedScroll()
+        singleFeedId = feedId
+        singleFeed = null
+        singleFailed = null
+        pageForward = true
+        page = MomentPage.SINGLE
+        backCallback.isEnabled = true
+        syncToolbar()
+        loadSingle(feedId)
+    }
+
+    private fun loadSingle(feedId: String) {
+        singleLoading = true
+        singleFailed = null
+        lifecycleScope.launch {
+            val item = withContext(Dispatchers.IO) {
+                // 直接用单条接口 /feed/{id}；拿不到有效数据再退回 /feed/batch。
+                // 真机上遇到过 /feed/batch 返回空壳 feed（字段全是 null）的情况，
+                // 不校验有效性就会渲染成一张「用户 · 赞 0 · 评论 0」的空白卡片。
+                var feed = runCatching { MomentsApi.getFeed(feedId) }.getOrNull()
+                if (!isUsableFeed(feed)) {
+                    feed = runCatching { MomentsApi.getFeeds(listOf(feedId)).firstOrNull() }.getOrNull()
+                }
+                if (!isUsableFeed(feed)) {
+                    null
+                } else {
+                    val uid = feed?.user_id
+                    if (!uid.isNullOrBlank()) {
+                        runCatching { UserInfoCache.resolve(listOf(uid)) }
+                    }
+                    MomentItem(feed!!)
+                }
+            }
+            if (!isAdded) return@launch
+            singleLoading = false
+            if (item != null) {
+                singleFeed = item
+            } else {
+                singleFailed = getString(R.string.moments_feed_unavailable)
+            }
+        }
+    }
+
+    /** 一条 feed 至少要有 id / 作者 / 内容之一，否则视为空壳（已删或不可见的动态） */
+    private fun isUsableFeed(feed: MomentFeed?): Boolean {
+        if (feed == null) return false
+        return !feed.feed_id.isNullOrBlank() || !feed.user_id.isNullOrBlank() || !feed.content.isNullOrBlank()
+    }
+
+    private fun closeSingle() {
+        if (page != MomentPage.SINGLE) return
+        pageForward = false
+        page = MomentPage.LIST
+        backCallback.isEnabled = false
+        singleFeed = null
+        singleFeedId = null
+        singleFailed = null
+        syncToolbar()
     }
 
     private fun openPublish() {
@@ -625,6 +755,17 @@ class MomentsFragment : Fragment() {
                 }
                 val newItems = page.map { MomentItem(it) }
                 items = if (reset) newItems else items + newItems
+                // 第一百一十六轮：把这一页的原文收进本地缓存，
+                // 刷新第一页时顺带核对「上次有、这次没了」的帖子是不是真被删了
+                if (DeletedFeedGuard.ENABLED && page.isNotEmpty()) {
+                    withContext(Dispatchers.IO) { DeletedFeedGuard.onLoaded(page) }
+                    if (reset) {
+                        val liveIds = page.mapNotNull { it.feed_id }.toSet()
+                        launch {
+                            withContext(Dispatchers.IO) { DeletedFeedGuard.verify(liveIds) }
+                        }
+                    }
+                }
                 if (page.size < MomentsApi.PAGE_SIZE) ended = true
                 fromFeedId = page.lastOrNull()?.feed_id ?: fromFeedId
                 loadFailed = false
@@ -670,7 +811,7 @@ class MomentsFragment : Fragment() {
      *
      * 幂等：已经在跑、或者已经到底且有内容，就直接返回（反复进出搜索页不会重复请求）。
      */
-    private fun ensureSearchPool() {
+    private fun ensureSearchPool(continueFrom: Boolean = false) {
         // 演示版：搜索池直接取当前列表，不往前翻页
         if (BuildConfig.DEMO) {
             searchPool = items
@@ -679,17 +820,22 @@ class MomentsFragment : Fragment() {
             return
         }
         if (searchPoolJob?.isActive == true) return
-        if (searchPoolEnded && searchPool.isNotEmpty()) return
+        if (!continueFrom && searchPoolEnded && searchPool.isNotEmpty()) return
         searchPoolLoading = true
         searchPoolFailed = false
         searchPoolJob = viewLifecycleOwner.lifecycleScope.launch {
             try {
                 val acc = LinkedHashMap<String, MomentItem>()
+                // 「继续搜索」要从已有池子接着往前翻，不能从头再拉一遍
+                if (continueFrom) {
+                    searchPool.forEach { it.feed.feed_id?.let { id -> acc[id] = it } }
+                }
                 // 动态流已经拿到过的先入池：一进搜索页就立刻能搜出结果
                 items.forEach { it.feed.feed_id?.let { id -> acc[id] = it } }
                 if (acc.isNotEmpty()) searchPool = acc.values.toList()
-                var cursor: String? = null
-                while (acc.size < SEARCH_POOL_LIMIT) {
+                var cursor: String? =
+                    if (continueFrom) searchPool.lastOrNull()?.feed?.feed_id else null
+                while (acc.size < searchPoolLimit) {
                     val page = withContext(Dispatchers.IO) {
                         val ids = MomentsApi.getTimeLine(cursor, SEARCH_PAGE_SIZE)
                         val feeds = MomentsApi.getFeeds(ids)
@@ -703,6 +849,7 @@ class MomentsFragment : Fragment() {
                     }
                     if (page.isEmpty()) {
                         searchPoolEnded = true
+                        searchPoolFull = false
                         break
                     }
                     var added = 0
@@ -714,10 +861,15 @@ class MomentsFragment : Fragment() {
                     searchPool = acc.values.toList()
                     if (added == 0) {
                         searchPoolEnded = true
+                        searchPoolFull = false
                         break
                     }
                 }
-                if (acc.size >= SEARCH_POOL_LIMIT) searchPoolEnded = true
+                if (acc.size >= searchPoolLimit) {
+                    searchPoolEnded = true
+                    // 这里是「被上限截断」，不是真到底：给「点我继续搜索」留入口
+                    searchPoolFull = true
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: ApiException) {
@@ -730,6 +882,17 @@ class MomentsFragment : Fragment() {
                 searchPoolLoading = false
             }
         }
+    }
+
+    /**
+     * 「点我继续搜索」（第一百一十六轮）：上限再加 [SEARCH_POOL_STEP] 条，接着已有池子往前翻。
+     * 一动就把 `searchPoolFull` 撤掉，避免用户连点又从头拉一遍。
+     */
+    private fun continueSearch() {
+        if (searchPoolLoading) return
+        searchPoolLimit += SEARCH_POOL_STEP
+        searchPoolFull = false
+        ensureSearchPool(continueFrom = true)
     }
 
 
@@ -887,6 +1050,7 @@ class MomentsFragment : Fragment() {
             // 演示版：只从本机列表移除
             if (BuildConfig.DEMO) {
                 items = items.filterNot { it.feed.feed_id == feedId }
+                if (singleFeed?.feed?.feed_id == feedId) closeSingle()
                 bumpLists()
                 toast(AppContext.instance.getString(R.string.moments_deleted))
                 return@launch
@@ -894,6 +1058,7 @@ class MomentsFragment : Fragment() {
             try {
                 withContext(Dispatchers.IO) { MomentsApi.deleteFeed(feedId) }
                 items = items.filterNot { it.feed.feed_id == feedId }
+                if (singleFeed?.feed?.feed_id == feedId) closeSingle()
                 bumpLists()
                 toast(AppContext.instance.getString(R.string.moments_deleted))
             } catch (e: Exception) {
@@ -923,7 +1088,7 @@ class MomentsFragment : Fragment() {
 }
 
 /** 工作圈这一栈的页面（枚举顺序 = 层级深度，用来定推入/返回方向） */
-internal enum class MomentPage { LIST, PUBLISH, PROFILE, SEARCH }
+internal enum class MomentPage { LIST, PUBLISH, PROFILE, SEARCH, SINGLE }
 
 /** 一条动态最多 9 张图 */
 private const val MAX_MOMENT_IMAGES = 9

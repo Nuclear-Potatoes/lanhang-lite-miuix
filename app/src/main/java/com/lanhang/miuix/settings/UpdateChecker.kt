@@ -24,14 +24,11 @@ import java.util.concurrent.TimeUnit
  */
 object UpdateChecker {
 
-    private const val OWNER = "Nuclear-Potatoes"
-    private const val REPO = "lanhang-lite-miuix"
+    /** 兜底入口：API 挂了也能让用户自己去看（公开仓库的 release 列表） */
+    const val RELEASES_PAGE = "https://github.com/Nuclear-Potatoes/lanhang-lite-miuix/releases"
 
-    /** 最新 release 的 API；没有发过 release 时 GitHub 返回 404，按「已是最新」处理 */
-    private const val LATEST_API = "https://api.github.com/repos/$OWNER/$REPO/releases/latest"
-
-    /** 兜底入口：API 挂了也能让用户自己去看 */
-    const val RELEASES_PAGE = "https://github.com/$OWNER/$REPO/releases"
+    private fun releasesApi(repo: String): String =
+        "https://api.github.com/repos/$repo/releases?per_page=30"
 
     private val client by lazy {
         OkHttpClient.Builder()
@@ -51,7 +48,7 @@ object UpdateChecker {
         val title: String,
         /** release 正文（更新说明），可能很长，弹窗里截断展示 */
         val notes: String,
-        /** 附件里的 APK 直链；Action 没传 APK 时为 null */
+        /** 附件里的 APK 直链；没有本变体的包时为 null */
         val apkUrl: String?,
         /** release 的网页地址，永远可用 */
         val pageUrl: String,
@@ -71,23 +68,33 @@ object UpdateChecker {
     /**
      * 查一次最新版本。**必须在线程外调用**（内部是阻塞 IO）。
      *
-     * @param currentVersion 本机的 `versionName`，例如 `1.1.20`
+     * 目标仓库与变体由 [UpdateSource] 提供（各变体一份）：只接受附件名以
+     * `-<flavor>.apk` 结尾的 release，避免某个 release 只挂了别的变体的包时
+     * 把用户引到包名不同的应用上。
+     *
+     * @param currentVersion 本机的 `versionName`，例如 `1.6.0`
      */
     fun check(currentVersion: String): Result {
-        val request = Request.Builder()
-            .url(LATEST_API)
+        if (!UpdateSource.ENABLED) return Result.Latest
+        val repo = UpdateSource.REPO.trim()
+        if (repo.isBlank()) return Result.Latest
+
+        val builder = Request.Builder()
+            .url(releasesApi(repo))
             // GitHub 对没有 User-Agent 的请求直接 403
             .header("User-Agent", "lanhang-miuix/$currentVersion")
             .header("Accept", "application/vnd.github+json")
-            .build()
+        val token = UpdateSource.TOKEN.trim()
+        if (token.isNotBlank()) builder.header("Authorization", "Bearer $token")
+        val flavor = UpdateSource.FLAVOR
         return runCatching {
-            client.newCall(request).execute().use { response ->
+            client.newCall(builder.build()).execute().use { response ->
                 when {
                     // 仓库还没发过 release：GitHub 给 404，这不是错误
                     response.code == 404 -> Result.Latest
                     response.code == 403 -> Result.Failed("请求太频繁，稍后再试")
                     !response.isSuccessful -> Result.Failed("服务器返回 ${response.code}")
-                    else -> parse(currentVersion, response.body?.string().orEmpty())
+                    else -> parseList(currentVersion, flavor, response.body?.string().orEmpty())
                 }
             }
         }.getOrElse { error ->
@@ -95,45 +102,56 @@ object UpdateChecker {
         }
     }
 
-    /** 把 release JSON 变成 [Result]；字段缺失一律走兜底，不抛异常 */
-    private fun parse(currentVersion: String, body: String): Result {
+    /**
+     * 从 release 列表里挑「带本变体附件、且版本比本机新」的最高版本。
+     *
+     * 附件名不匹配的 release 一律跳过（不是当作失败）：这样即使某条 release 只挂了别的变体，
+     * 也不会挡住它后面那条真正属于本变体的更新。
+     */
+    private fun parseList(currentVersion: String, flavor: String, body: String): Result {
         if (body.isBlank()) return Result.Failed("返回内容为空")
-        val root = runCatching { JsonParser.parseString(body).asJsonObject }.getOrNull()
+        val array = runCatching { JsonParser.parseString(body).asJsonArray }.getOrNull()
             ?: return Result.Failed("返回内容无法解析")
-        val tag = root.get("tag_name")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
-        if (tag.isBlank()) return Result.Failed("没有找到版本号")
-        val title = root.get("name")?.takeIf { !it.isJsonNull }?.asString.orEmpty().ifBlank { tag }
-        val notes = root.get("body")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
-        val pageUrl = root.get("html_url")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
-            .ifBlank { RELEASES_PAGE }
-        val apkUrl = root.getAsJsonArray("assets")
-            ?.asSequence()
-            ?.mapNotNull { element ->
-                val asset = runCatching { element.asJsonObject }.getOrNull() ?: return@mapNotNull null
-                val assetName = asset.get("name")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
-                val downloadUrl = asset.get("browser_download_url")
-                    ?.takeIf { !it.isJsonNull }?.asString.orEmpty()
-                if (assetName.endsWith(".apk", ignoreCase = true) && downloadUrl.isNotBlank()) {
-                    downloadUrl
-                } else {
-                    null
+        val suffix = "-$flavor.apk"
+        var best: Release? = null
+        array.forEach { element ->
+            val item = runCatching { element.asJsonObject }.getOrNull() ?: return@forEach
+            val tag = item.get("tag_name")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
+            if (tag.isBlank()) return@forEach
+            val version = tag.trimStart('v', 'V')
+            // 版本不比本机新的先跳过：省掉后面解析附件的活
+            if (!isNewer(version, currentVersion)) return@forEach
+            val apkUrl = item.getAsJsonArray("assets")
+                ?.asSequence()
+                ?.mapNotNull { assetElement ->
+                    val asset = runCatching { assetElement.asJsonObject }.getOrNull()
+                        ?: return@mapNotNull null
+                    val name = asset.get("name")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
+                    val url = asset.get("browser_download_url")
+                        ?.takeIf { !it.isJsonNull }?.asString.orEmpty()
+                    if (name.endsWith(suffix, ignoreCase = true) && url.isNotBlank()) url else null
                 }
+                ?.firstOrNull()
+                ?: return@forEach
+            val title = item.get("name")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
+                .ifBlank { tag }
+            val notes = item.get("body")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
+            val pageUrl = item.get("html_url")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
+                .ifBlank { RELEASES_PAGE }
+            val candidate = Release(
+                tag = tag,
+                version = version,
+                title = title,
+                notes = notes,
+                apkUrl = apkUrl,
+                pageUrl = pageUrl,
+            )
+            val current = best
+            if (current == null || isNewer(candidate.version, current.version)) {
+                best = candidate
             }
-            ?.firstOrNull()
-
-        val release = Release(
-            tag = tag,
-            version = tag.trimStart('v', 'V'),
-            title = title,
-            notes = notes,
-            apkUrl = apkUrl,
-            pageUrl = pageUrl,
-        )
-        return if (isNewer(release.version, currentVersion)) {
-            Result.Available(release)
-        } else {
-            Result.Latest
         }
+        return best?.let { Result.Available(it) } ?: Result.Latest
     }
 
     /**

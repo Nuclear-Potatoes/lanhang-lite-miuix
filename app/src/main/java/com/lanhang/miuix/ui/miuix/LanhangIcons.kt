@@ -526,4 +526,30 @@ object LanhangIconSet {
             }
         }
     }
+
+    /**
+     * 铅笔（2026-12-28：我的页头像右下角的「修改头像」角标用）。
+     * 笔杆是左下到右上的斜条，一条垂直的短线区分笔头与笔身。
+     */
+    val Edit: ImageVector by lazy {
+        strokeIcon("Lanhang.Edit") {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                // 笔杆：笔尖 → 笔尾四条边闭合
+                moveTo(4.2f, 19.8f)
+                lineTo(5.0f, 15.8f)
+                lineTo(15.8f, 5.0f)
+                lineTo(19.0f, 8.2f)
+                lineTo(8.2f, 19.0f)
+                close()
+                // 笔头与笔身的分界线
+                moveTo(13.1f, 7.7f)
+                lineTo(16.3f, 10.9f)
+            }
+        }
+    }
 }
