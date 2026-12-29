@@ -1,8 +1,12 @@
 pluginManagement {
     repositories {
-        maven { url = uri("https://maven.aliyun.com/repository/google") }
-        maven { url = uri("https://maven.aliyun.com/repository/central") }
-        maven { url = uri("https://maven.aliyun.com/repository/gradle-plugin") }
+        // GitHub Actions 上阿里云镜像偶发 502（第 118 轮实测导致整次构建失败），
+        // CI 环境跳过镜像直连官方源；本地国内仍优先阿里云加速。
+        if (System.getenv("GITHUB_ACTIONS") != "true") {
+            maven { url = uri("https://maven.aliyun.com/repository/google") }
+            maven { url = uri("https://maven.aliyun.com/repository/central") }
+            maven { url = uri("https://maven.aliyun.com/repository/gradle-plugin") }
+        }
         google()
         mavenCentral()
         gradlePluginPortal()
@@ -12,10 +16,12 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
-        maven { url = uri("https://maven.aliyun.com/repository/google") }
-        maven { url = uri("https://maven.aliyun.com/repository/central") }
-        // 融云 IM 的官方 Maven（cn.rongcloud.sdk:im_lib / im_kit），只有这一个仓库有
-        maven { url = uri("https://maven.rongcloud.cn/repository/maven-releases/") }
+        if (System.getenv("GITHUB_ACTIONS") != "true") {
+            maven { url = uri("https://maven.aliyun.com/repository/google") }
+            maven { url = uri("https://maven.aliyun.com/repository/central") }
+            // 融云 IM 的官方 Maven（cn.rongcloud.sdk:im_lib / im_kit），只有这一个仓库有
+            maven { url = uri("https://maven.rongcloud.cn/repository/maven-releases/") }
+        }
         google()
         mavenCentral()
     }
