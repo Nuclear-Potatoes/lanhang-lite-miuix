@@ -91,6 +91,14 @@
     <!-- 第 119 轮：鉴权更新源在 App 内下载后拉起安装 -->
     <string name="settings_update_downloading">正在下载更新包…</string>
     <string name="settings_update_download_failed">下载失败：%1$s</string>
+    <!-- 第 167 轮：更新下载进度通知与失败反馈 -->
+    <string name="settings_update_in_progress">更新包正在下载中</string>
+    <string name="settings_update_channel">应用更新</string>
+    <string name="settings_update_channel_desc">更新包下载进度与结果</string>
+    <string name="settings_update_notification_title">正在下载 %1$s 更新</string>
+    <string name="settings_update_notification_done">%1$s 更新包已下载，点击安装</string>
+    <string name="settings_update_notification_failed">更新下载失败</string>
+    <string name="settings_update_notification_failed_detail">更新下载失败：%1$s</string>
     <string name="settings_proto">接口标识</string>
     <string name="settings_diagnostics">诊断与日志</string>
     <string name="settings_diagnostics_subtitle">查看最近错误并分享</string>

@@ -787,6 +787,13 @@
     <string name="settings_update_log_title">Release notes</string>
     <string name="settings_update_downloading">Downloading update package…</string>
     <string name="settings_update_download_failed">Download failed: %1$s</string>
+    <string name="settings_update_in_progress">Update is already downloading</string>
+    <string name="settings_update_channel">App updates</string>
+    <string name="settings_update_channel_desc">Update download progress and result</string>
+    <string name="settings_update_notification_title">Downloading %1$s update</string>
+    <string name="settings_update_notification_done">%1$s update downloaded, tap to install</string>
+    <string name="settings_update_notification_failed">Update download failed</string>
+    <string name="settings_update_notification_failed_detail">Update download failed: %1$s</string>
 
     <string name="moments_show_original">View original</string>
     <string name="moments_publish_images">Photos</string>
