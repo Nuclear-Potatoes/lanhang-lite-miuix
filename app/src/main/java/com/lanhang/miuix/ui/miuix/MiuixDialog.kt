@@ -432,24 +432,25 @@ fun rememberDialogCornerDp(): Dp {
     return (if (cornerDp > 0f) cornerDp else 34f).dp
 }
 
-/** 对话框卡片外壳：所有弹窗共用这一个（圆角 / 底色 / 宽度） */
+/** 对话框卡片外壳：所有弹窗共用这一个（圆角 / 三档材质 / 宽度） */
 @Composable
 fun MiuixDialogCard(content: @Composable () -> Unit) {
-    // 第 122 轮：按 NexioUI 规范改用 G2 连续圆角，并接入四档材质（底色 alpha +
-    // COUI 方向光高光描边）。底色与 Miuix Card 默认一致（surfaceContainer）。
+    // 第 164 轮：G2 连续圆角 + 按 NexioStyle.level 实时切换的三档真玻璃材质，
+    // 与二级菜单同一套 kyant backdrop 管线（vibrancy + blur + lens）。
     val corner = rememberDialogCornerDp()
     val shape = com.lanhang.miuix.ui.miuix.g2.ContinuousRoundedRectangle(corner)
-    val bg = MiuixTheme.colorScheme.surfaceContainer.copy(alpha = NexioStyle.dialogAlpha)
+    val isDark = isDarkTheme()
+    val base = MiuixTheme.colorScheme.surfaceContainer
+    val provided = LocalDialogBackdrop.current
+    val localView = androidx.compose.ui.platform.LocalView.current
+    val fallback = rememberDialogHostBackdrop(
+        if (provided != null) null else localView.context.findHostActivity()?.window?.decorView
+    )
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(bg)
-            .border(
-                width = 1.dp,
-                color = NexioStyle.highlightColor.copy(alpha = NexioStyle.glassHighlight),
-                shape = shape,
-            ),
+            .nexioDialogSurface(provided ?: fallback, shape, base, isDark),
     ) { content() }
 }
 

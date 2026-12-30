@@ -26,6 +26,8 @@ data class CourseItem(
      * 对话框应多一个编辑按钮」。详情弹窗靠这个字段判断该不该出「编辑」。
      */
     val manualId: String? = null,
+    /** 本机日程 id（第 131 轮：日程详情浮层据此进入「编辑日程」） */
+    val eventId: String? = null,
 ) {
     /** 是否按「自定义时间」定位（分钟级），而不是按节次对齐 */
     val byClock: Boolean get() = startMinute in 0..1439 && endMinute in 0..1439 && endMinute > startMinute

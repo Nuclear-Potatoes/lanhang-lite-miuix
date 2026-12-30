@@ -1,5 +1,8 @@
 package com.lanhang.miuix.ui.miuix
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,15 +19,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
@@ -39,6 +49,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.ChevronForward
 import top.yukonga.miuix.kmp.icon.extended.Search
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import kotlinx.coroutines.launch
 
 /**
  * 第 124 轮：按 Nexio 课程表设置页四张截图复刻的视觉组件。
@@ -293,8 +304,49 @@ internal fun NexioUpdateHeroCard(
     dateText: String,
     badgeText: String,
     onBadgeClick: () -> Unit,
-    onLogClick: () -> Unit,
+    /** 第 147 轮：点卡片 / 更新日志入口触发 Nexio Hero 卡 180° 翻面 */
+    onFlip: () -> Unit,
     appIcon: @Composable () -> Unit,
+    /** 第 129 轮：每次新进入关于页播一次大数字上浮；从更新日志返回时为 false，直接显示完整版本号 */
+    animateVersion: Boolean = true,
+    /** 浮层打开时原位留坑只隐藏内容、不改布局，关闭时精确回到这里 */
+    alpha: () -> Float = { 1f },
+    onBoundsChanged: (androidx.compose.ui.geometry.Rect) -> Unit = {},
+    interactive: Boolean = true,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .graphicsLayer { this.alpha = alpha() }
+            .clickable(enabled = interactive, onClick = onFlip),
+    ) {
+        NexioUpdateHeroCardFace(
+            appName = appName,
+            version = version,
+            dateText = dateText,
+            badgeText = badgeText,
+            onBadgeClick = onBadgeClick,
+            onFlip = onFlip,
+            appIcon = appIcon,
+            animateVersion = animateVersion,
+            onBoundsChanged = onBoundsChanged,
+        )
+    }
+}
+
+/** Hero 卡正反两面共用的纯卡面（不带外边距 / 点击），供翻面浮层直接复用 */
+@Composable
+internal fun NexioUpdateHeroCardFace(
+    appName: String,
+    version: String,
+    dateText: String,
+    badgeText: String,
+    onBadgeClick: () -> Unit,
+    onFlip: () -> Unit,
+    appIcon: @Composable () -> Unit,
+    animateVersion: Boolean = true,
+    onBoundsChanged: (androidx.compose.ui.geometry.Rect) -> Unit = {},
 ) {
     val shape = ContinuousRoundedRectangle(20.dp)
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
@@ -304,13 +356,38 @@ internal fun NexioUpdateHeroCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .onGloballyPositioned { onBoundsChanged(it.boundsInRoot()) }
             .clip(shape)
             .background(cardBg)
             .drawBehind { drawGrid(gridColor, 24.dp.toPx()) }
-            .border(1.dp, borderColor, shape)
-            .padding(horizontal = 18.dp, vertical = 16.dp),
+            .border(1.dp, borderColor, shape),
     ) {
+        NexioUpdateHeroCardContent(
+            appName = appName,
+            version = version,
+            dateText = dateText,
+            badgeText = badgeText,
+            onBadgeClick = onBadgeClick,
+            onFlip = onFlip,
+            appIcon = appIcon,
+            animateVersion = animateVersion,
+        )
+    }
+}
+
+/** Hero 卡正面内容（不含底色/圆角/描边，供翻面浮层复用） */
+@Composable
+internal fun NexioUpdateHeroCardContent(
+    appName: String,
+    version: String,
+    dateText: String,
+    badgeText: String,
+    onBadgeClick: () -> Unit,
+    onFlip: () -> Unit,
+    appIcon: @Composable () -> Unit,
+    animateVersion: Boolean = true,
+) {
+    Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             appIcon()
             Spacer(Modifier.width(12.dp))
@@ -329,22 +406,9 @@ internal fun NexioUpdateHeroCard(
             }
         }
         Spacer(Modifier.height(22.dp))
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(
-                text = "V",
-                fontSize = 34.sp,
-                fontWeight = FontWeight.Light,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-            Spacer(Modifier.width(2.dp))
-            Text(
-                text = version.trimStart('v', 'V'),
-                fontSize = 58.sp,
-                fontWeight = FontWeight.Normal,
-                color = MiuixTheme.colorScheme.onSurface,
-            )
-        }
-        Spacer(Modifier.height(4.dp))
+        // 第 129 轮：大版本号逐字符从下向上浮现（参考 Nexio 更新页录屏）
+        RisingVersionNumber(version, animateVersion)
+        Spacer(Modifier.height(2.dp))
         Text(
             text = dateText,
             style = MiuixTheme.textStyles.footnote1,
@@ -377,7 +441,7 @@ internal fun NexioUpdateHeroCard(
             }
             Spacer(Modifier.weight(1f))
             Row(
-                modifier = Modifier.clickable(onClick = onLogClick),
+                modifier = Modifier.clickable(onClick = onFlip),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -396,7 +460,65 @@ internal fun NexioUpdateHeroCard(
     }
 }
 
-private fun DrawScope.drawGrid(color: Color, step: Float) {
+/**
+ * 第 129 轮：Hero 卡大版本号逐字符「从下向上浮现」。
+ *
+ * 每个字符各自从固定高度的裁切框下方升入基线（translationY + alpha 同步），
+ * 按字符顺序错峰 70ms，进入页面时播一次；退出再进会重新组合，动画自然重播。
+ */
+@Composable
+private fun RisingVersionNumber(version: String, animate: Boolean) {
+    val chars = remember(version) { listOf('V') + version.trimStart('v', 'V').toList() }
+    val progresses = remember(version, animate) {
+        chars.map { Animatable(if (animate) 0f else 1f) }
+    }
+    LaunchedEffect(version, animate) {
+        if (!animate) return@LaunchedEffect
+        progresses.forEachIndexed { index, anim ->
+            launch {
+                anim.animateTo(
+                    1f,
+                    tween(
+                        durationMillis = 420,
+                        delayMillis = index * 70,
+                        easing = FastOutSlowInEasing,
+                    ),
+                )
+            }
+        }
+    }
+    Row(verticalAlignment = Alignment.Bottom) {
+        chars.forEachIndexed { index, ch ->
+            val p by progresses[index].asState()
+            val prefix = index == 0
+            val boxHeight = if (prefix) 44.dp else 80.dp
+            Box(
+                modifier = Modifier
+                    .height(boxHeight)
+                    .clipToBounds(),
+                contentAlignment = Alignment.BottomStart,
+            ) {
+                Text(
+                    text = ch.toString(),
+                    fontSize = if (prefix) 34.sp else 58.sp,
+                    fontWeight = if (prefix) FontWeight.Light else FontWeight.Normal,
+                    color = if (prefix) {
+                        MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    } else {
+                        MiuixTheme.colorScheme.onSurface
+                    },
+                    modifier = Modifier.graphicsLayer {
+                        translationY = (1f - p) * (boxHeight + 2.dp).toPx()
+                        alpha = p
+                    },
+                )
+            }
+            if (prefix) Spacer(Modifier.width(2.dp))
+        }
+    }
+}
+
+internal fun DrawScope.drawGrid(color: Color, step: Float) {
     var x = 0f
     while (x < size.width) {
         drawLine(color, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)

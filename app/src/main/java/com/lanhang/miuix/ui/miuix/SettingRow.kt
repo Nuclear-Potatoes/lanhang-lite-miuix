@@ -44,9 +44,10 @@ internal fun SettingRow(
     iconTint: Color = MiuixTheme.colorScheme.primary,
     onClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .then(
                 if (onClick != null) Modifier.pressableRow(onClick = onClick, corner = 16.dp)

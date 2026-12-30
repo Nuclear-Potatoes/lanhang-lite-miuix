@@ -3,13 +3,17 @@ package com.lanhang.miuix.schedule
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -23,6 +27,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -55,6 +60,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -65,8 +71,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lanhang.miuix.ui.miuix.MiuiNavStack
 import com.lanhang.miuix.ui.miuix.NavMotion
+import com.lanhang.miuix.ui.miuix.pressableRow
+import com.lanhang.miuix.ui.miuix.nexioDialogSurface
+import com.lanhang.miuix.ui.miuix.g2EdgeLight
+import com.lanhang.miuix.ui.miuix.g2.ContinuousRoundedRectangle
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur as glassBlur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Close
+import top.yukonga.miuix.kmp.icon.extended.Ok
+import androidx.compose.ui.platform.LocalDensity
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import java.time.LocalDate
 import java.util.UUID
 
 /**
@@ -83,62 +103,69 @@ import java.util.UUID
  * 页面底部带「已添加的课程」区：点行可载入编辑，右侧「删除」。
  */
 /**
- * 添加页 / 编辑页的层级信号。
+ * 第 131 轮：按参考截图与录屏原样复刻「添加课程 / 添加日程」页。
  *
- * 覆盖层是加在 ScheduleFragment 根布局上的普通 View，返回键由 Fragment 的
- * OnBackPressedCallback 接管，它看不到 Compose 里的 editing 状态；于是把
- * 「二级页开着吗、开着就先关它」这条规则注册到这里，让 Fragment 的返回回调先问一遍。
+ * 顶栏 ✕ / 标题 / ✓ 之下是「课程 | 日程」分段控件（胶囊滑动指示），
+ * 课程页与日程页各自完整表单、底部滚轮 / 日历 / 单选弹窗、编辑态删除按钮；
+ * 课程颜色与日程颜色仍由 [CourseColors] 自动均分色相，不提供手动选色。
  */
 object ManualCourseNav {
     var onBack: (() -> Boolean)? = null
-
-    /**
-     * 下一次打开添加页时要**直接进编辑页**的手动课 id（第五十七轮第 2 条）。
-     *
-     * 课表详情弹窗点「编辑」时先写这里，[ManualCoursePage] 首次组合读取并立刻清空。
-     * 用它而不是给 `ManualCoursePage` 加参数：覆盖层是 `ComposeView.setContent { }` 里
-     * 直接摆的，加参数就得把 id 一路提上去存成 Fragment 字段，反而更绕。
-     */
     var pendingEditId: String? = null
+    var pendingEventId: String? = null
+    /** 第 162 轮：退出动画开始时置 true，页内卡片随 CardReveal 一起渐隐（Nexio CardReveal 口径） */
+    val closing = androidx.compose.runtime.mutableStateOf(false)
 }
 
-/** 「添加课程」这一层的层级 key（[com.lanhang.miuix.ui.miuix.MiuiNavStack] 用）。 */
-private object AddPageKey
+/** 第 165 轮：保存日程后通知课表跳到该日程所在周，避免「存了却看不到」 */
+object ScheduleEventNav {
+    var jumpToDate: LocalDate? = null
+}
 
-/**
- * 「编辑课程」这一层的层级 key。
- *
- * 带 id 而不是直接带对象：栈容器会把旧 key 留到退场动画结束，用它去 store 里重新取，
- * 既能拿到最新的那份数据，也不会把「已被删除的课」渲染成一个空壳页。
- */
+private object AddPageKey
 private data class EditPageKey(val id: String)
+private object AddEventPageKey
+private data class EditEventPageKey(val id: String)
 
 @Composable
-fun ManualCoursePage(onClose: () -> Unit, onChanged: () -> Unit) {
-    // 2026-11-01 第五十七轮（用户第 2 条「点击后进入编辑课程页面，注意动画的连贯性」）：
-    // 从课程详情弹窗的「编辑」进来时，把编辑页当成**首页**渲染 ——
-    // progress 初值直接是 1（animateFloatAsState 首次组合不发动画），
-    // 于是只播外层「添加页整体滑入」这一层，不会再叠一次「编辑页从右侧滑入」。
-    // 用户看到的是「弹窗一关、编辑页已经就位」，两层动画不打架。
+fun ManualCoursePage(
+    onClose: () -> Unit,
+    onChanged: () -> Unit,
+    /** 第 164 轮：背后课表画面的 backdrop，供弹层本体做与二级菜单同款真液态玻璃 */
+    backdrop: Backdrop? = null,
+) {
+    val scheme = MiuixTheme.colorScheme
     val initialEditing = remember {
         ManualCourseNav.pendingEditId?.let { id ->
             ManualCourseNav.pendingEditId = null
             ManualCourseStore.all().firstOrNull { it.id == id }
         }
     }
+    val initialEvent = remember {
+        ManualCourseNav.pendingEventId?.let { id ->
+            ManualCourseNav.pendingEventId = null
+            ScheduleEventStore.byId(id)
+        }
+    }
+    var tab by remember { mutableIntStateOf(if (initialEvent != null) 1 else 0) }
     var editing by remember { mutableStateOf<ManualCourse?>(initialEditing) }
-    // formKey：新建 / 保存成功后整棵表单重建（State 归位）
+    var editingEvent by remember { mutableStateOf<ScheduleEvent?>(initialEvent) }
     var formKey by remember { mutableIntStateOf(0) }
-    // editKey：换一门课进编辑页时让编辑页重新初始化（否则 remember 会把上一门课的值留住）
-    var editKey by remember { mutableIntStateOf(0) }
-    // listTick：存储是普通 object，改完手动加一拍让「已添加的课程」重算
     var listTick by remember { mutableIntStateOf(0) }
+    var canSave by remember { mutableStateOf(true) }
+    var commitAction by remember { mutableStateOf<() -> Unit>({}) }
+    val onFormState: (Boolean, () -> Unit) -> Unit = { ok, commit ->
+        canSave = ok
+        commitAction = commit
+    }
 
-    // 「编辑课程应视为添加课程的二级页面，返回时不应回到课表主页而应回到添加课程页」
-    DisposableEffect(editing != null) {
+    DisposableEffect(editing != null || editingEvent != null) {
         ManualCourseNav.onBack = {
-            if (editing != null) {
+            if (tab == 0 && editing != null) {
                 editing = null
+                true
+            } else if (tab == 1 && editingEvent != null) {
+                editingEvent = null
                 true
             } else {
                 false
@@ -147,80 +174,272 @@ fun ManualCoursePage(onClose: () -> Unit, onChanged: () -> Unit) {
         onDispose { ManualCourseNav.onBack = null }
     }
 
-    // 「将编辑课程设为添加课程的二级菜单，过渡动画照样设计」：
-    // 第六十轮改成直接用全 App 唯一的转场容器 [MiuiNavStack]。
-    // 手写版有三个毛病（用户：「返回时的过渡动画也不正常，参考其他页面的返回动画」）：
-    //  · `if (target != null)` 一置空编辑页就立刻退出组合，返回时它**瞬间消失**，
-    //    只剩背景层自己滑回来 —— 看起来像「页面直接闪掉」而不是「滑出去」；
-    //  · 方向写死（父页永远左移），返回时缺少镜像，观感与其它二级页不一致；
-    //  · 压暗层用 `if (progress > 0f)` 判断，返回末帧会硬切。
-    // MiuiNavStack 内部用 `leaving` 把旧页留在组合里直到动画跑完，父页位移/压暗
-    // 也按 forward 收支镜像，与「我的」「工作圈」等页面完全同源。
-    MiuiNavStack(
-        key = editing?.let { EditPageKey(it.id) } ?: AddPageKey,
-        depthOf = { if (it is EditPageKey) 1 else 0 },
-    ) { page ->
-        if (page is EditPageKey) {
-            val target = ManualCourseStore.all().firstOrNull { it.id == page.id }
-            if (target != null) {
-                ManualCourseEditor(
-                    initial = target,
-                    listTick = listTick,
-                    // 编辑页的 ✕ 也是「返回上一级」：回到添加页，而不是把整个覆盖层关掉，
-                    // 否则用户从课表进来点编辑、再点 ✕ 就直接掉回课表，和二级页的直觉不符。
-                    onClose = { editing = null },
-                    onSaved = {
-                        CourseColors.invalidate()
-                        onChanged()
-                        editing = null
-                        listTick++
-                        formKey++
-                        editKey++
-                    },
-                    onEdit = { c ->
-                        editing = c
-                        editKey++
-                    },
-                    onDelete = { id ->
-                        ManualCourseStore.remove(id)
-                        CourseColors.invalidate()
-                        onChanged()
-                        listTick++
-                        if (editing?.id == id) editing = null
-                    },
-                )
-            }
+    val revealCounter = remember { com.lanhang.miuix.ui.miuix.RevealIndexCounter() }
+    val cardsVisible = !ManualCourseNav.closing.value
+    // 第 164 轮：按用户要求，添加课程页本体用与二级菜单同款 kyant backdrop 真液态玻璃
+    // （vibrancy + 低模糊 + lens(6dp,36dp) 折射），卡片保持实色避免玻璃叠玻璃、文字重叠；
+    // 实色档（None）或拿不到 backdrop 时退回 Nexio BlurBottomSheet 实色。
+    val isDark = com.lanhang.miuix.ui.miuix.isDarkTheme()
+    val sheetShape = remember { ContinuousRoundedRectangle(36.dp) }
+    // 第 164 轮：三档弹窗材质统一从 NexioDialogSurface 读取，随用户设置实时切换；
+    // 同时把宿主 backdrop 透给内部底部选择器，保证同一套材质。
+    val sheetSurface = Modifier.nexioDialogSurface(
+        backdrop = backdrop,
+        shape = sheetShape,
+        baseColor = com.lanhang.miuix.ui.miuix.NexioStyle.sheetBg(isDark),
+        isDark = isDark,
+    )
+    // 第 161/162 轮：卡片入场按 Nexio CardReveal 依次上浮渐显，退出统一渐隐
+    refreshRevealCounter(revealCounter)
+    androidx.compose.runtime.CompositionLocalProvider(
+        com.lanhang.miuix.ui.miuix.LocalRevealIndexCounter provides revealCounter,
+        com.lanhang.miuix.ui.miuix.LocalRevealVisible provides cardsVisible,
+        com.lanhang.miuix.ui.miuix.LocalDialogBackdrop provides backdrop,
+    ) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(top = 48.dp)
+            .clip(sheetShape)
+            .then(sheetSurface),
+    ) {
+        // 顶部拖动手柄
+        Box(
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(width = 36.dp, height = 4.dp)
+                    .clip(CircleShape)
+                    .background(scheme.onSurfaceVariantSummary.copy(alpha = 0.28f)),
+            )
+        }
+        // 顶栏在分段控件之上（与参考截图顺序一致）
+        // 第 165 轮：标题与分段滑块、内容页共用同一时钟，切换课程/日程时平滑过渡而非瞬变
+        val titleTarget = if (tab == 0) {
+            if (editing != null) "编辑课程" else "添加课程"
         } else {
-            key(formKey) {
-                ManualCourseEditor(
-                    initial = null,
-                    listTick = listTick,
-                    onClose = onClose,
-                    onSaved = {
-                        // 色相表要重建：课程名集合变了，「整学期均分 360°」的分配也就变了
-                        CourseColors.invalidate()
-                        onChanged()
-                        editing = null
-                        listTick++
-                        formKey++
+            if (editingEvent != null) "编辑日程" else "添加日程"
+        }
+        EditorTopBar(
+            title = titleTarget,
+            canSave = canSave,
+            onClose = onClose,
+            onSave = { commitAction() },
+        )
+        CourseEventTabs(selected = tab, onSelect = { tab = it })
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+        ) {
+            // 第 165 轮：课程/日程切换用统一时钟做「滑块 + 内容横移淡入淡出」，
+            // 与分段控件方向一致；MiuiNavStack 只负责同一 tab 内的编辑页推入/弹出，
+            // 不再把 tab 变化当成一次导航，避免两套动画打架、内容瞬间跳变。
+            AnimatedContent(
+                targetState = tab,
+                transitionSpec = {
+                    val dir = if (targetState > initialState) 1 else -1
+                    (slideInHorizontally(
+                        animationSpec = AddTabMotion.spec(),
+                        initialOffsetX = { it * dir },
+                    ) + fadeIn(animationSpec = AddTabMotion.spec())) togetherWith
+                        (slideOutHorizontally(
+                            animationSpec = AddTabMotion.spec(),
+                            targetOffsetX = { -it * dir },
+                        ) + fadeOut(animationSpec = AddTabMotion.spec()))
+                },
+                label = "courseEventTabContent",
+            ) { activeTab ->
+                val tabFormState: (Boolean, () -> Unit) -> Unit = { ok, commit ->
+                    if (activeTab == tab) onFormState(ok, commit)
+                }
+                MiuiNavStack(
+                    key = if (activeTab == 0) {
+                        editing?.let { EditPageKey(it.id) } ?: AddPageKey
+                    } else {
+                        editingEvent?.let { EditEventPageKey(it.id) } ?: AddEventPageKey
                     },
-                    onEdit = { c ->
-                        editing = c
-                        editKey++
+                    depthOf = {
+                        if (it is EditPageKey || it is EditEventPageKey) 1 else 0
                     },
-                    onDelete = { id ->
-                        ManualCourseStore.remove(id)
-                        CourseColors.invalidate()
-                        onChanged()
-                        listTick++
-                        if (editing?.id == id) editing = null
-                    },
-                )
+                    // 第 165 轮：页面本身透明，直接透出外层弹层的三档真玻璃材质；
+                    // 原先写 scheme.background 会把整块玻璃盖成不透明实色。
+                    pageBackground = Color.Transparent,
+                ) { page ->
+                when (page) {
+                    is EditPageKey -> {
+                        val target = ManualCourseStore.all().firstOrNull { it.id == page.id }
+                        if (target != null) {
+                            ManualCourseEditor(
+                                initial = target,
+                                listTick = listTick,
+                                onClose = { editing = null },
+                                onFormState = tabFormState,
+                                onSaved = {
+                                    CourseColors.invalidate()
+                                    onChanged()
+                                    editing = null
+                                    listTick++
+                                    formKey++
+                                },
+                                onEdit = { c -> editing = c },
+                                onDelete = { id ->
+                                    ManualCourseStore.remove(id)
+                                    CourseColors.invalidate()
+                                    onChanged()
+                                    listTick++
+                                    if (editing?.id == id) editing = null
+                                },
+                            )
+                        }
+                    }
+                    is EditEventPageKey -> {
+                        val target = ScheduleEventStore.byId(page.id)
+                        if (target != null) {
+                            ScheduleEventEditor(
+                                initial = target,
+                                onClose = { editingEvent = null },
+                                onFormState = tabFormState,
+                                onEdit = { e -> editingEvent = e },
+                                onSaved = {
+                                    CourseColors.invalidate()
+                                    onChanged()
+                                    editingEvent = null
+                                    listTick++
+                                },
+                                onDelete = { id ->
+                                    ScheduleEventStore.remove(id)
+                                    CourseColors.invalidate()
+                                    onChanged()
+                                    listTick++
+                                    if (editingEvent?.id == id) editingEvent = null
+                                },
+                            )
+                        }
+                    }
+                    AddEventPageKey -> key(formKey) {
+                        ScheduleEventEditor(
+                            initial = null,
+                            onClose = onClose,
+                            onFormState = tabFormState,
+                            onEdit = { e -> editingEvent = e },
+                            onSaved = {
+                                CourseColors.invalidate()
+                                onChanged()
+                                editingEvent = null
+                                listTick++
+                                formKey++
+                            },
+                            onDelete = { id ->
+                                ScheduleEventStore.remove(id)
+                                CourseColors.invalidate()
+                                onChanged()
+                                listTick++
+                            },
+                        )
+                    }
+                    else -> key(formKey) {
+                        ManualCourseEditor(
+                            initial = null,
+                            listTick = listTick,
+                            onClose = onClose,
+                            onFormState = tabFormState,
+                            onSaved = {
+                                CourseColors.invalidate()
+                                onChanged()
+                                editing = null
+                                listTick++
+                                formKey++
+                            },
+                            onEdit = { c -> editing = c },
+                            onDelete = { id ->
+                                ManualCourseStore.remove(id)
+                                CourseColors.invalidate()
+                                onChanged()
+                                listTick++
+                                if (editing?.id == id) editing = null
+                            },
+                        )
+                    }
+                }
+            }
+            }
+        }
+    }
+    }
+}
+
+/** 第 165 轮：课程/日程切换的同一时钟（320ms，与 Nexio 弹层退场同一条缓动曲线） */
+private object AddTabMotion {
+    val Easing = CubicBezierEasing(0.34f, 1f, 0.3f, 1f)
+    fun <T> spec(): androidx.compose.animation.core.FiniteAnimationSpec<T> =
+        tween<T>(320, easing = Easing)
+}
+
+/** 「课程 | 日程」分段控件：白色外胶囊 + 浅灰指示块平滑滑动 */
+@Composable
+private fun CourseEventTabs(selected: Int, onSelect: (Int) -> Unit) {
+    val scheme = MiuixTheme.colorScheme
+    // 第 165 轮：滑块与内容页共用 AddTabMotion（320ms / 同一缓动），切换不再各走各的
+    val indicator by animateFloatAsState(
+        targetValue = if (selected == 0) 0f else 1f,
+        animationSpec = AddTabMotion.spec(),
+        label = "courseEventTab",
+    )
+    // 第 163 轮：按 Nexio `SegmentedControl` 口径 —— 容器用 surfaceContainerHigh，
+    // 选中滑块用实色卡片 + G2 连续圆角 + 方向光边光，不再半透明透出底层。
+    val isDark = com.lanhang.miuix.ui.miuix.isDarkTheme()
+    val trackShape = remember { ContinuousRoundedRectangle(24.dp) }
+    val thumbShape = remember { ContinuousRoundedRectangle(20.dp) }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .height(48.dp)
+            .clip(trackShape)
+            .background(scheme.surfaceContainerHigh),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.5f)
+                .fillMaxHeight()
+                .graphicsLayer { translationX = indicator * size.width }
+                .clip(thumbShape)
+                .background(com.lanhang.miuix.ui.miuix.NexioStyle.cardBg(isDark))
+                .g2EdgeLight(thumbShape, isDark, com.lanhang.miuix.ui.miuix.NexioStyle.edgeLightAlpha * 0.7f),
+        )
+        Row {
+            listOf("课程", "日程").forEachIndexed { i, label ->
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable(interactionSource = null, indication = null) { onSelect(i) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = MiuixTheme.textStyles.body2.copy(fontSize = 16.sp),
+                        fontWeight = if (selected == i) FontWeight.Medium else FontWeight.Normal,
+                        color = if (selected == i) scheme.onSurface else scheme.onSurfaceVariantSummary,
+                    )
+                }
             }
         }
     }
 }
 
+private sealed interface EditorSheet {
+    data object Period : EditorSheet
+    data object Time : EditorSheet
+    data object Date : EditorSheet
+    data object Repeat : EditorSheet
+    data object Reminder : EditorSheet
+}
+
+/** 课程编辑页（对齐参考截图：字段卡 / 上课星期 / 上课节次 / 上课周次） */
 @Composable
 private fun ManualCourseEditor(
     initial: ManualCourse?,
@@ -229,493 +448,202 @@ private fun ManualCourseEditor(
     onSaved: () -> Unit,
     onEdit: (ManualCourse) -> Unit,
     onDelete: (String) -> Unit,
+    onFormState: (Boolean, () -> Unit) -> Unit,
+) {
+    // 第 165 轮：代码级复刻 NexioSchedule AddCourseDialog.kt 的完整表单与弹窗
+    com.lanhang.miuix.schedule.nexio.NexioAddCourseForm(
+        initial = initial,
+        listTick = listTick,
+        onSaved = onSaved,
+        onEdit = onEdit,
+        onDelete = onDelete,
+        onFormState = onFormState,
+    )
+}
+
+private val REPEAT_OPTIONS = listOf(
+    "none" to "不重复",
+    "daily" to "每天",
+    "weekly" to "每周",
+    "monthly" to "每月",
+    "yearly" to "每年",
+)
+
+private val REMINDER_OPTIONS = listOf(
+    "none" to "不提醒",
+    "ontime" to "准时提醒",
+    "5" to "提前 5 分钟",
+    "15" to "提前 15 分钟",
+    "30" to "提前 30 分钟",
+    "60" to "提前 1 小时",
+    "1440" to "提前 1 天",
+)
+
+/** 日程编辑页（对齐参考录屏：名称/地点/备注、日期、时间、重复、提醒） */
+@Composable
+private fun ScheduleEventEditor(
+    initial: ScheduleEvent?,
+    onClose: () -> Unit,
+    onSaved: () -> Unit,
+    onEdit: (ScheduleEvent) -> Unit,
+    onDelete: (String) -> Unit,
+    onFormState: (Boolean, () -> Unit) -> Unit,
 ) {
     val scheme = MiuixTheme.colorScheme
-
     var id by remember { mutableStateOf(initial?.id ?: UUID.randomUUID().toString()) }
     var name by remember { mutableStateOf(initial?.name.orEmpty()) }
-    var room by remember { mutableStateOf(initial?.room.orEmpty()) }
-    var teacher by remember { mutableStateOf(initial?.teacher.orEmpty()) }
-    var day by remember { mutableIntStateOf(initial?.dayOfWeek ?: 0) }
-    var pStart by remember { mutableIntStateOf(initial?.periodStart ?: 1) }
-    var pEnd by remember { mutableIntStateOf(initial?.periodEnd ?: 1) }
-    var weeks by remember { mutableStateOf((initial?.weeks ?: emptyList()).toSet()) }
-    // 周次快捷档：`"all"` 全部 / `"1"` 单周 / `"2"` 双周 / `""` 一档都没选。
-    // 单独用一个状态而不是复用 oddEven 的原因：oddEven 的 `""` 既表示「全部」又表示「没选」，
-    // 于是「再点一次全部取消」永远判不出来（2026-10-30 第一次实现就踩了这个）。
-    var weekMode by remember {
-        mutableStateOf(
-            when {
-                initial == null -> ""
-                initial.oddEven == "1" -> "1"
-                initial.oddEven == "2" -> "2"
-                initial.weeks.size == MAX_WEEK -> "all"
-                else -> ""
-            }
-        )
+    var location by remember { mutableStateOf(initial?.location.orEmpty()) }
+    var note by remember { mutableStateOf(initial?.note.orEmpty()) }
+    var date by remember { mutableStateOf(initial?.startDate ?: LocalDate.now()) }
+    // 第 165 轮：新增日程默认落在下一个整点，避免下午添加时还停在已过的 09:00 导致提醒不响
+    val defaultStart by remember {
+        mutableIntStateOf(java.time.LocalDateTime.now().plusHours(1).hour.coerceAtMost(22) * 60)
     }
-    var oddEven by remember { mutableStateOf(initial?.oddEven.orEmpty()) }
-    var periodOpen by remember { mutableStateOf(false) }
-    // 自定义时间形态下「时间滚轮」是否展开（与 periodOpen 互斥，各自独立）
-    var timeOpen by remember { mutableStateOf(false) }
+    var startMinute by remember { mutableIntStateOf(initial?.startMinute ?: defaultStart) }
+    var endMinute by remember { mutableIntStateOf(initial?.endMinute ?: (defaultStart + 60)) }
+    var repeat by remember { mutableStateOf(initial?.repeat ?: "none") }
+    var reminder by remember { mutableStateOf(initial?.reminder ?: "none") }
+    var sheet by remember { mutableStateOf<EditorSheet?>(null) }
     var hint by remember { mutableStateOf<String?>(null) }
-
-    // ── 自定义上课时间（2026-10-30 用户第 3 条）──
-    // 开关 + 两个「当天第几分钟」。默认取第 1 节的作息（08:00-08:45），点开底部滚轮精调。
-    var customTime by remember { mutableStateOf(initial?.hasCustomTime == true) }
-    var startMinute by remember { mutableIntStateOf(initial?.startMinute?.takeIf { it >= 0 } ?: (8 * 60)) }
-    var endMinute by remember { mutableIntStateOf(initial?.endMinute?.takeIf { it >= 0 } ?: (8 * 60 + 45)) }
-
-    val saved = remember(listTick) { ManualCourseStore.all() }
-    // 周次允许一个都不选（三个快捷档全不选、网格也不点）：空集合按「每周都上」保存，
-    // 见 ManualCourse.inWeek 的注释。所以保存门槛只剩「课程名称非空」。
     val canSave = name.isNotBlank()
+    val weekdayNames = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+    // 第 165 轮：提醒要真能响，Android 13+ 必须先拿到通知权限
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val notifyPermission = rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (!granted) hint = "系统未授予通知权限，日程提醒不会弹出"
+    }
+    fun askNotifyPermissionIfNeeded(value: String) {
+        if (value == "none") return
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                ctx, android.Manifest.permission.POST_NOTIFICATIONS,
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            notifyPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     fun commit() {
         if (name.isBlank()) {
-            hint = "先填课程名称"
+            hint = "先填日程名称"
             return
         }
-        ManualCourseStore.upsert(
-            ManualCourse(
+        ScheduleEventNav.jumpToDate = date
+        ScheduleEventStore.upsert(
+            ScheduleEvent(
                 id = id,
                 name = name.trim(),
-                teacher = teacher.trim(),
-                room = room.trim(),
-                dayOfWeek = day,
-                periodStart = minOf(pStart, pEnd),
-                periodEnd = maxOf(pStart, pEnd),
-                weeks = weeks.sorted(),
-                oddEven = oddEven,
-                startMinute = if (customTime) startMinute else -1,
-                endMinute = if (customTime) endMinute else -1,
+                date = date.toString(),
+                startMinute = startMinute,
+                endMinute = endMinute,
+                location = location.trim(),
+                note = note.trim(),
+                repeat = repeat,
+                reminder = reminder,
             )
         )
         onSaved()
     }
+    androidx.compose.runtime.SideEffect { onFormState(canSave) { commit() } }
 
-    // 最外层是 Box：底下的 Column 是页面本体，上面还能盖一层「选时间」的底部面板
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(scheme.background),
-    ) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        // ── 顶部栏：✕ / 标题 / ✓ ───────────────────────────────────────────
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(50))
-                    .clickable(onClick = onClose),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("✕", style = MiuixTheme.textStyles.title4, color = scheme.onSurface)
-            }
-            Text(
-                text = if (initial == null) "添加课程" else "编辑课程",
-                style = MiuixTheme.textStyles.title4,
-                fontWeight = FontWeight.SemiBold,
-                color = scheme.onSurface,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.weight(1f),
-            )
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(50))
-                    .clickable(enabled = canSave) { commit() },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    "✓",
-                    style = MiuixTheme.textStyles.title4,
-                    color = if (canSave) scheme.primary else scheme.onSurfaceVariantSummary,
-                )
-            }
-        }
+    // 日程颜色由算法自动分配（整学期均分色相），与课程颜色同一套规则
+    val editorContext = androidx.compose.ui.platform.LocalContext.current
+    val autoColor = remember(name) {
+        androidx.compose.ui.graphics.Color(
+            ScheduleStyle.fromTheme(editorContext)
+                .courseFill(ScheduleStyle.courseColor(name.ifBlank { "日程" }))
+        )
+    }
 
+    Box(Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
+                .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // ── 名称 / 地点 / 教师 ───────────────────────────────────────
             SectionCard {
-                // 第七十轮：按 NexioSchedule 的行规范去掉行间分隔线，靠内边距拉开；
-                // 首行上沿 17dp、末行下沿 17dp、中间行 14/14，形成等差呼吸感。
-                FormRow("课程名称", name, "必填", topPad = 17.dp) { name = it; hint = null }
-                FormRow("地点", room, "非必填") { room = it }
-                FormRow("教师", teacher, "非必填", bottomPad = 17.dp) { teacher = it }
+                FormRow("名称", name, "必填", topPad = 17.dp) { name = it; hint = null }
+                FormRow("地点", location, "非必填", bottomPad = 14.dp) { location = it }
+                FormRow("备注", note, "非必填", bottomPad = 17.dp) { note = it }
             }
-
-            // ── 上课星期（右侧挂「自定义时间」开关）───────────────────────
             SectionCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        "上课星期",
-                        style = MiuixTheme.textStyles.body2,
-                        fontWeight = FontWeight.Medium,
-                        color = scheme.onSurface,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    // 用户原话是「在上课周次旁边添加一个自定义时间的功能」，但参考视频里这个开关
-                    // 就在「上课星期」这一行右侧 —— 按视频放这里（周次区已经有 20 个格子和三档快捷态，
-                    // 再塞一个开关会很挤）。
-                    // 第六十轮：按参考图把胶囊开关换成「圆形选择框 + 文字」，语义仍是开关（点一下取反）。
-                    // 第七十轮：圆形单选 → 三态方框 + 文字，与下方周次快捷态同一套控件形态。
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(interactionSource = null, indication = null) {
-                                customTime = !customTime
-                                if (customTime) hint = null
-                            }
-                            .padding(horizontal = 6.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        TriBox(state = if (customTime) TriState.ON else TriState.OFF)
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = "自定义时间",
-                            style = MiuixTheme.textStyles.body2.copy(fontSize = 14.sp),
-                            color = if (customTime) scheme.onSurface else scheme.onSurfaceVariantSummary,
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    DAY_LABELS.forEachIndexed { index, label ->
-                        Chip(
-                            text = label,
-                            selected = day == index,
-                            onClick = { day = index },
-                            // 第七十轮：高度交给 Chip 自己钉 32dp（NexioSchedule 规范），
-                            // 这里只负责 weight(1f) 把七格均分。
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-                AnimatedContent(
-                    targetState = customTime,
-                    transitionSpec = {
-                        (fadeIn(tween(NavMotion.DURATION_MS / 2)) +
-                            slideInVertically(tween(NavMotion.DURATION_MS / 2)) { it / 4 })
-                            .togetherWith(fadeOut(tween(NavMotion.DURATION_MS / 3)))
-                    },
-                    label = "periodRow",
-                ) { isCustom ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                // 节次与时间同一套交互 —— 都在页面内展开/收起，不再弹对话框
-                                if (isCustom) timeOpen = !timeOpen else periodOpen = !periodOpen
-                            }
-                            .padding(horizontal = 16.dp, vertical = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = if (isCustom) "上课时间" else "上课节次",
-                            style = MiuixTheme.textStyles.body2,
-                            fontWeight = FontWeight.Medium,
-                            color = scheme.onSurface,
-                        )
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            text = if (isCustom) {
-                                "${fmtMinute(startMinute)} - ${fmtMinute(endMinute)}"
-                            } else if (pStart == pEnd) {
-                                "第 $pStart 节"
-                            } else {
-                                "第 $pStart - $pEnd 节"
-                            },
-                            style = MiuixTheme.textStyles.body2,
-                            color = scheme.primary,
-                        )
-                        Text(
-                            text = if ((isCustom && timeOpen) || (!isCustom && periodOpen)) "  ⌃" else "  ›",
-                            style = MiuixTheme.textStyles.body2,
-                            color = scheme.onSurfaceVariantSummary,
-                        )
-                    }
-                }
-                AnimatedVisibility(visible = !customTime && periodOpen) {
-                    Column(modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
-                        MiniLabel("起始节")
-                        PeriodGrid(pStart) { p ->
-                            pStart = p
-                            if (pEnd < p) pEnd = p
-                        }
-                        MiniLabel("结束节")
-                        PeriodGrid(pEnd) { p ->
-                            pEnd = p
-                            if (pStart > p) pStart = p
-                        }
-                    }
-                }
-                // 时间形态点开后，同样在这张卡片里原地长出两行滚轮（开始 / 结束），
-                // 与节次形态的「起始节 / 结束节」一一对应，交互和视觉都是同一套。
-                AnimatedVisibility(visible = customTime && timeOpen) {
-                    Column(modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
-                        MiniLabel("开始时间")
-                        TimeWheelRow(startMinute) { m ->
-                            startMinute = m
-                            // 保证结束晚于开始至少 5 分钟，避免存进一条「零长度」的课
-                            if (endMinute <= m) endMinute = (m + 45).coerceAtMost(23 * 60 + 59)
-                        }
-                        MiniLabel("结束时间")
-                        TimeWheelRow(endMinute) { m ->
-                            endMinute = m
-                            if (startMinute >= m) startMinute = (m - 45).coerceAtLeast(0)
-                        }
-                    }
-                }
-            }
-
-            // ── 上课周次 ─────────────────────────────────────────────────
-            // 2026-10-30 用户第 3 条：「全部 单周 双周可以都不选，用户可以选择特殊周次上课；
-            // 选择上课周次时，参考长按滑动快速多选的操作逻辑」。
-            //
-            // 长按滑动的做法：整个网格是一块 pointerInput 区域（不是每个格子各管各的）——
-            // 长按起手的那一周决定这一趟是「加选」还是「取消」，之后按「起手周 ~ 当前周」
-            // 的整段范围刷新选中集合，手指划过的格子一次性都变，这才是批量多选的手感。
-            var weekGridSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
-            var dragAnchor by remember { mutableIntStateOf(-1) }
-            var dragBase by remember { mutableStateOf(emptySet<Int>()) }
-            var dragSelect by remember { mutableStateOf(true) }
-
-            fun weekAt(x: Float, y: Float): Int? {
-                val w = weekGridSize.width.toFloat()
-                val h = weekGridSize.height.toFloat()
-                if (w <= 0f || h <= 0f) return null
-                val rows = (MAX_WEEK + 5) / 6
-                val col = (x / (w / 6f)).toInt().coerceIn(0, 5)
-                val row = (y / (h / rows)).toInt().coerceIn(0, rows - 1)
-                val week = row * 6 + col + 1
-                return if (week in 1..MAX_WEEK) week else null
-            }
-
-            // 第六十三轮第 2 条：基准集合与方向都改成显式参数。
-            // 原来读的是 dragBase / dragSelect 这两个 state，而手势协程不会随它们重组，
-            // 读到的是起手那一刻的快照；显式传参就没有这个时序问题。
-            fun applyWeekRange(from: Int, to: Int, base: Set<Int>, select: Boolean) {
-                val lo = minOf(from, to)
-                val hi = maxOf(from, to)
-                weeks = if (select) base + (lo..hi) else base - (lo..hi).toSet()
-                oddEven = ""
-                weekMode = ""
-                hint = null
-            }
-
-            SectionCard {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, top = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        "上课周次",
-                        style = MiuixTheme.textStyles.body2,
-                        fontWeight = FontWeight.Medium,
-                        color = scheme.onSurface,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    // 第七十轮：按 NexioSchedule 把三档快捷态从圆形单选改成三态方框 ——
-                    // 圆形只能说「选了哪一档」，方框才能说「这一档只选了一部分」
-                    // （用户在网格里手动改过之后就是这个状态）。
-                    listOf("全部" to "all", "单周" to "1", "双周" to "2").forEach { (label, code) ->
-                        val target = when (code) {
-                            "1" -> (1..MAX_WEEK).filter { it % 2 == 1 }.toSet()
-                            "2" -> (1..MAX_WEEK).filter { it % 2 == 0 }.toSet()
-                            else -> (1..MAX_WEEK).toSet()
-                        }
-                        val picked = weeks.count { it in target }
-                        val st = when {
-                            picked == 0 -> TriState.OFF
-                            picked == target.size -> TriState.ON
-                            else -> TriState.PARTIAL
-                        }
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable(interactionSource = null, indication = null) {
-                                    if (weekMode == code) {
-                                        // 再点一次就取消。三档可以一个都不选（用户原话），
-                                        // 取消时把这一档带出来的周次也撤掉 —— 「都不选」就是全空，
-                                        // 之后由用户自己在网格里挑特殊周次。
-                                        weekMode = ""
-                                        weeks = emptySet()
-                                        oddEven = ""
-                                    } else {
-                                        weekMode = code
-                                        oddEven = if (code == "1" || code == "2") code else ""
-                                        weeks = target
-                                    }
-                                    hint = null
-                                }
-                                .padding(horizontal = 6.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            TriBox(state = st)
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = label,
-                                style = MiuixTheme.textStyles.body2.copy(fontSize = 14.sp),
-                                color = if (st == TriState.OFF) scheme.onSurfaceVariantSummary else scheme.onSurface,
-                            )
-                        }
-                    }
-                }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        // 第六十三轮第 2 条（用户：「将 1 2 3 4 5 6 等复选框与底部背景的边距加大一些」）：
-                        // 原来 20 个周次格子直接贴到卡片底边，左右也几乎顶到边缘，
-                        // 这里统一留出呼吸空间（底部 16dp 比顶部 6dp 大，视觉重心才不会往下坠）。
-                        .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 16.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            // 第六十三轮第 2 条：长按 + 拖拽批量选周次。
-                            //
-                            // 手势挂在**整块网格**上，不是挂在每个 Chip 上 —— 一格一个 pointerInput 的话，
-                            // 手指一旦跨过格子边界手势就断了，连续一段根本划不出来。
-                            //
-                            // 起手那一周决定这一趟是「加选」还是「取消」：原本没选 → 这一趟统一加；
-                            // 原本已选 → 这一趟统一减。之后按「起手周 ~ 当前周」整段刷新，
-                            // 手指划过的格子一次性都变，这才是批量多选的手感。
-                            .onGloballyPositioned { weekGridSize = it.size }
-                            .pointerInput(Unit) {
-                                detectDragGesturesAfterLongPress(
-                                    onDragStart = { offset ->
-                                        val start = weekAt(offset.x, offset.y)
-                                        if (start == null) {
-                                            dragAnchor = -1
-                                        } else {
-                                            // 起手瞬间读一次 weeks，把「基准集合 + 方向」定下来，
-                                            // 之后这一趟手势里不再变。
-                                            val base = weeks
-                                            val add = start !in base
-                                            dragAnchor = start
-                                            dragBase = base
-                                            dragSelect = add
-                                            applyWeekRange(start, start, base, add)
-                                        }
-                                    },
-                                    onDrag = { change, _ ->
-                                        if (dragAnchor > 0) {
-                                            val now = weekAt(change.position.x, change.position.y)
-                                            if (now != null) applyWeekRange(dragAnchor, now, dragBase, dragSelect)
-                                        }
-                                    },
-                                    onDragEnd = { dragAnchor = -1 },
-                                    onDragCancel = { dragAnchor = -1 },
-                                )
-                            },
-                    ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            (1..MAX_WEEK).chunked(6).forEach { row ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    row.forEach { w ->
-                                        Chip(
-                                            text = "$w",
-                                            selected = w in weeks,
-                                            onClick = {
-                                                weeks = if (w in weeks) weeks - w else weeks + w
-                                                // 手动点过就不再是「全部/单周/双周」的快捷态
-                                                oddEven = ""
-                                                weekMode = ""
-                                                hint = null
-                                            },
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                    }
-                                    repeat(6 - row.size) { Spacer(Modifier.weight(1f)) }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            hint?.let {
-                Text(
-                    text = it,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = scheme.primary,
-                    modifier = Modifier.padding(start = 8.dp),
+                EditorValueRow(
+                    label = "日期",
+                    value = "${date.monthValue}月${date.dayOfMonth}日 ${weekdayNames[date.dayOfWeek.value - 1]}",
+                    onClick = { sheet = EditorSheet.Date },
+                )
+                EditorValueRow(
+                    label = "时间",
+                    value = "${fmtMinute(startMinute)} - ${fmtMinute(endMinute)}",
+                    onClick = { sheet = EditorSheet.Time },
                 )
             }
-
-            // ── 已添加的课程 ─────────────────────────────────────────────
-            if (saved.isNotEmpty()) {
+            SectionCard {
+                EditorValueRow(
+                    label = "重复",
+                    value = REPEAT_OPTIONS.firstOrNull { it.first == repeat }?.second ?: "不重复",
+                    onClick = { sheet = EditorSheet.Repeat },
+                )
+            }
+            SectionCard {
+                EditorValueRow(
+                    label = "提醒",
+                    value = REMINDER_OPTIONS.firstOrNull { it.first == reminder }?.second ?: "不提醒",
+                    onClick = { sheet = EditorSheet.Reminder },
+                )
+            }
+            SectionCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "日程颜色",
+                        style = MiuixTheme.textStyles.body2.copy(fontSize = 17.sp),
+                        fontWeight = FontWeight.Medium,
+                        color = scheme.onSurface,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Box(
+                        modifier = Modifier
+                            .size(width = 40.dp, height = 28.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(autoColor),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("自动分配", style = MiuixTheme.textStyles.footnote1, color = scheme.onSurfaceVariantSummary)
+                }
+            }
+            hint?.let {
+                Text(it, style = MiuixTheme.textStyles.footnote1, color = scheme.primary, modifier = Modifier.padding(start = 8.dp))
+            }
+            val savedEvents = ScheduleEventStore.all()
+            if (savedEvents.isNotEmpty()) {
                 SectionCard {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            "已添加的课程",
-                            style = MiuixTheme.textStyles.body2,
-                            fontWeight = FontWeight.Medium,
-                            color = scheme.onSurface,
-                        )
+                        Text("已添加的日程", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium, color = scheme.onSurface)
                         Spacer(Modifier.weight(1f))
-                        Text(
-                            "${saved.size} 门",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = scheme.onSurfaceVariantSummary,
-                        )
+                        Text("${savedEvents.size} 项", style = MiuixTheme.textStyles.footnote1, color = scheme.onSurfaceVariantSummary)
                     }
-                    saved.forEach { c ->
+                    savedEvents.forEach { e ->
                         Divider()
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onEdit(c) }
+                            modifier = Modifier.fillMaxWidth()
+                                .clickable { onEdit(e) }
                                 .padding(start = 16.dp, end = 16.dp, top = 11.dp, bottom = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(Modifier.weight(1f)) {
+                                Text(e.name, style = MiuixTheme.textStyles.body2, color = scheme.onSurface)
                                 Text(
-                                    c.name,
-                                    style = MiuixTheme.textStyles.body2,
-                                    color = scheme.onSurface,
-                                )
-                                Text(
-                                    text = buildString {
-                                        append(DAY_LABELS.getOrElse(c.dayOfWeek) { "周一" })
-                                        append(" · 第 ").append(c.periodStart)
-                                        if (c.periodEnd != c.periodStart) append("-").append(c.periodEnd)
-                                        append(" 节")
-                                        // 第六十轮第 1 条之后上课周次默认为空（全不选），
-                                        // 空周次不要再拼出孤零零的「周」字。
-                                        if (c.weeks.isNotEmpty()) {
-                                            append(" · ").append(compressWeeks(c.weeks)).append(" 周")
-                                        }
-                                        if (c.room.isNotBlank()) append(" · ").append(c.room)
-                                    },
+                                    "${e.startDate.monthValue}月${e.startDate.dayOfMonth}日 · ${fmtMinute(e.startMinute)}-${fmtMinute(e.endMinute)}",
                                     style = MiuixTheme.textStyles.footnote1,
                                     color = scheme.onSurfaceVariantSummary,
                                 )
@@ -724,37 +652,166 @@ private fun ManualCourseEditor(
                                 "删除",
                                 style = MiuixTheme.textStyles.footnote1,
                                 color = scheme.primary,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .clickable { onDelete(c.id) }
+                                modifier = Modifier.clip(RoundedCornerShape(50)).clickable { onDelete(e.id) }
                                     .padding(horizontal = 10.dp, vertical = 5.dp),
                             )
                         }
                     }
                 }
             }
-
-            Spacer(Modifier.height(16.dp))
+            if (initial != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(scheme.surfaceContainerHigh)
+                        .clickable { onDelete(initial.id) }
+                        .padding(vertical = 15.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("删除日程", style = MiuixTheme.textStyles.body1, color = Color(0xFFE5484D))
+                }
+            }
+            Spacer(Modifier.height(24.dp))
         }
-    }
 
+        DatePickerSheet(
+            visible = sheet is EditorSheet.Date,
+            initial = date,
+            onDismiss = { sheet = null },
+            onConfirm = { date = it; sheet = null },
+        )
+        TimePickerSheet(
+            visible = sheet is EditorSheet.Time,
+            title = "时间",
+            startMinute = startMinute,
+            endMinute = endMinute,
+            onDismiss = { sheet = null },
+            onConfirm = { s, e -> startMinute = s; endMinute = e; sheet = null },
+        )
+        OptionPickerSheet(
+            visible = sheet is EditorSheet.Repeat,
+            title = "重复",
+            options = REPEAT_OPTIONS,
+            selected = repeat,
+            onDismiss = { sheet = null },
+            onConfirm = { repeat = it; sheet = null },
+        )
+        OptionPickerSheet(
+            visible = sheet is EditorSheet.Reminder,
+            title = "提醒",
+            options = REMINDER_OPTIONS,
+            selected = reminder,
+            onDismiss = { sheet = null },
+            onConfirm = { reminder = it; askNotifyPermissionIfNeeded(it); sheet = null },
+        )
     }
 }
 
-// ── 组件 ──────────────────────────────────────────────────────────────────
+@Composable
+private fun EditorTopBar(
+    title: String,
+    canSave: Boolean,
+    onClose: () -> Unit,
+    onSave: () -> Unit,
+) {
+    val scheme = MiuixTheme.colorScheme
+    val barBackdrop = com.lanhang.miuix.ui.miuix.LocalDialogBackdrop.current
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // 第 165 轮：按 Nexio BlurBottomSheet 顶栏复刻 42dp 圆形液态玻璃按钮
+        com.lanhang.miuix.schedule.nexio.NexioLiquidTopBarButton(
+            onClick = onClose,
+            backdrop = barBackdrop,
+            icon = top.yukonga.miuix.kmp.icon.MiuixIcons.Normal.Close,
+            contentDescription = "关闭",
+            modifier = Modifier.padding(start = 18.dp),
+        )
+        // 第 165 轮：标题与滑块、内容页同步过渡，避免切换课程/日程时文字硬跳
+        AnimatedContent(
+            targetState = title,
+            transitionSpec = {
+                (fadeIn(animationSpec = AddTabMotion.spec()) +
+                    slideInVertically(animationSpec = AddTabMotion.spec()) { it / 5 }) togetherWith
+                    (fadeOut(animationSpec = AddTabMotion.spec()) +
+                        androidx.compose.animation.slideOutVertically(animationSpec = AddTabMotion.spec()) { -it / 5 })
+            },
+            contentAlignment = Alignment.Center,
+            label = "editorTitle",
+            modifier = Modifier.weight(1f),
+        ) { t ->
+            Text(
+                text = t,
+                style = MiuixTheme.textStyles.title4,
+                fontWeight = FontWeight.SemiBold,
+                color = scheme.onSurface,
+                textAlign = TextAlign.Center,
+            )
+        }
+        com.lanhang.miuix.schedule.nexio.NexioLiquidTopBarButton(
+            onClick = onSave,
+            backdrop = barBackdrop,
+            icon = top.yukonga.miuix.kmp.icon.MiuixIcons.Ok,
+            contentDescription = "确定",
+            enabled = canSave,
+            modifier = Modifier.padding(end = 18.dp),
+        )
+    }
+}
+
+@Composable
+private fun EditorValueRow(label: String, value: String, onClick: () -> Unit) {
+    val scheme = MiuixTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MiuixTheme.textStyles.body2.copy(fontSize = 17.sp),
+            fontWeight = FontWeight.Medium,
+            color = scheme.onSurface,
+        )
+        Spacer(Modifier.weight(1f))
+        Text(text = value, style = MiuixTheme.textStyles.body2, color = scheme.onSurfaceVariantSummary)
+        Spacer(Modifier.width(6.dp))
+        Text("›", style = MiuixTheme.textStyles.body1, color = scheme.onSurfaceVariantSummary)
+    }
+}
 
 private val DAY_LABELS = listOf("一", "二", "三", "四", "五", "六", "日")
 
 @Composable
+private fun refreshRevealCounter(counter: com.lanhang.miuix.ui.miuix.RevealIndexCounter) {
+    // 每次父作用域（重新）组合前清零，子 SectionCard 按组合顺序从 0 递增取 index
+    counter.index = 0
+}
+
+@Composable
 private fun SectionCard(content: @Composable () -> Unit) {
     val scheme = MiuixTheme.colorScheme
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(scheme.surfaceContainerHigh),
+    val counter = com.lanhang.miuix.ui.miuix.LocalRevealIndexCounter.current
+    val idx = counter?.let { it.index++ } ?: 0
+    val visible = com.lanhang.miuix.ui.miuix.LocalRevealVisible.current
+    com.lanhang.miuix.ui.miuix.CardReveal(
+        visible = visible,
+        index = idx,
     ) {
-        content()
+        // 第 163 轮：Nexio `AddCourseDialog` 卡片规范 —— 实色底 + G2 20dp 连续圆角 + 轻边光
+        val isDark = com.lanhang.miuix.ui.miuix.isDarkTheme()
+        val cardShape = remember { ContinuousRoundedRectangle(20.dp) }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(cardShape)
+                .background(com.lanhang.miuix.ui.miuix.NexioStyle.cardBg(isDark))
+                .g2EdgeLight(cardShape, isDark, com.lanhang.miuix.ui.miuix.NexioStyle.edgeLightAlpha * 0.55f),
+        ) {
+            content()
+        }
     }
 }
 
@@ -780,7 +837,7 @@ private fun Divider() {
  *    topPad / bottomPad 用来凑「首行 17、中间 14、末行 17」的等差。
  */
 @Composable
-private fun FormRow(
+internal fun FormRow(
     label: String,
     value: String,
     placeholder: String,
@@ -1062,7 +1119,7 @@ private fun TimeWheelRow(minute: Int, onChange: (Int) -> Unit) {
 }
 
 @Composable
-private fun WheelText(text: String) {
+internal fun WheelText(text: String) {
     Text(
         text = text,
         style = MiuixTheme.textStyles.title4,
@@ -1092,11 +1149,14 @@ private fun WheelText(text: String) {
  * 用 `derivedStateOf` 包起来，只在「高亮切换的那一帧」触发重组。
  */
 @Composable
-private fun WheelColumn(
+internal fun WheelColumn(
     count: Int,
     initial: Int,
     modifier: Modifier = Modifier,
     step: Int = 1,
+    /** 显示值偏移：节次是 1..N（0-based 索引 +1），时间是 0..23 / 0..55 */
+    labelOffset: Int = 0,
+    pad2: Boolean = true,
     onChanged: (Int) -> Unit,
 ) {
     val scheme = MiuixTheme.colorScheme
@@ -1169,7 +1229,11 @@ private fun WheelColumn(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = String.format(java.util.Locale.US, "%02d", (i % count) * step),
+                        text = if (pad2) {
+                            String.format(java.util.Locale.US, "%02d", (i % count) * step + labelOffset)
+                        } else {
+                            "${(i % count) * step + labelOffset}"
+                        },
                         style = MiuixTheme.textStyles.body2.copy(
                             fontSize = (16f + 18f * k).sp,
                             fontWeight = if (k > 0.5f) FontWeight.Bold else FontWeight.Normal,

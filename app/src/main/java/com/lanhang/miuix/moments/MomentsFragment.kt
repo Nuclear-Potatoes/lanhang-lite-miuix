@@ -809,7 +809,10 @@ class MomentsFragment : Fragment() {
                 if (DeletedFeedGuard.ENABLED && DeletedFeedGuard.enabled && page.isNotEmpty()) {
                     withContext(Dispatchers.IO) { DeletedFeedGuard.onLoaded(page) }
                     if (reset) {
-                        val liveIds = page.mapNotNull { it.feed_id }.toSet()
+                        // 第 132 轮：传当前已加载的全部动态 id（不只是第一页），
+                        // 否则后续页的正常动态会被误当成「缓存里有、这次没了」拿去核对
+                        val liveIds = items.mapNotNull { it.feed.feed_id }.toSet() +
+                            page.mapNotNull { it.feed_id }.toSet()
                         launch {
                             withContext(Dispatchers.IO) { DeletedFeedGuard.verify(liveIds) }
                         }

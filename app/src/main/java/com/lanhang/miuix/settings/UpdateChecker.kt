@@ -32,9 +32,11 @@ object UpdateChecker {
 
     private val client by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(8, TimeUnit.SECONDS)
-            .callTimeout(12, TimeUnit.SECONDS)
+            // 第 126 轮：鉴权更新源经国内中转，偶发慢响应；
+            // 原来 8/8/12s 会提前判失败，放宽到 15/20/30s 并配合一次重试。
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .callTimeout(30, TimeUnit.SECONDS)
             .build()
     }
 
@@ -94,24 +96,40 @@ object UpdateChecker {
         val token = UpdateSource.TOKEN.trim()
         if (token.isNotBlank()) builder.header("Authorization", "Bearer $token")
         val flavor = UpdateSource.FLAVOR
-        return runCatching {
-            client.newCall(builder.build()).execute().use { response ->
-                when {
-                    // 带 token 的鉴权源 404 时 GitHub 也回 404（隐藏仓库存在性），
-                    // 不能像公开仓库那样当成「还没发过 release」——那会再次静默成「已是最新」
-                    response.code == 404 -> if (token.isNotBlank()) {
-                        Result.Failed("更新源不可访问，请检查只读 token")
-                    } else {
-                        Result.Latest
-                    }
-                    response.code == 403 -> Result.Failed("请求太频繁，稍后再试")
-                    !response.isSuccessful -> Result.Failed("服务器返回 ${response.code}")
-                    else -> parseList(currentVersion, flavor, response.body?.string().orEmpty())
-                }
-            }
-        }.getOrElse { error ->
-            Result.Failed(error.message?.takeIf { it.isNotBlank() } ?: "网络连接失败")
+        val first = requestOnce(builder, currentVersion, flavor, token)
+        // 第 126 轮：国内中转偶发超时/502，网络类失败自动重试一次；
+        // 404/403 是鉴权或仓库问题，重试无意义，直接返回明确原因。
+        if (first is Result.Failed && !first.message.contains("token") &&
+            !first.message.contains("频繁")
+        ) {
+            Thread.sleep(400L)
+            return requestOnce(builder, currentVersion, flavor, token)
         }
+        return first
+    }
+
+    private fun requestOnce(
+        builder: Request.Builder,
+        currentVersion: String,
+        flavor: String,
+        token: String,
+    ): Result = runCatching {
+        client.newCall(builder.build()).execute().use { response ->
+            when {
+                // 带 token 的鉴权源 404 时 GitHub 也回 404（隐藏仓库存在性），
+                // 不能像公开仓库那样当成「还没发过 release」——那会再次静默成「已是最新」
+                response.code == 404 -> if (token.isNotBlank()) {
+                    Result.Failed("更新源不可访问，请检查只读 token")
+                } else {
+                    Result.Latest
+                }
+                response.code == 403 -> Result.Failed("请求太频繁，稍后再试")
+                !response.isSuccessful -> Result.Failed("服务器返回 ${response.code}")
+                else -> parseList(currentVersion, flavor, response.body?.string().orEmpty())
+            }
+        }
+    }.getOrElse { error ->
+        Result.Failed(error.message?.takeIf { it.isNotBlank() } ?: "网络连接失败")
     }
 
     /**

@@ -36,7 +36,7 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.LanhangLite"
         android:usesCleartextTraffic="true"
-        android:enableOnBackInvokedCallback="false">
+        android:enableOnBackInvokedCallback="true">
         <!-- 变体专用的组件覆盖声明放在各自的清单里，主清单只保留公共部分 -->
         <receiver
             android:name=".widget.ScheduleWidgetProvider"
@@ -140,6 +140,7 @@
             <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             <action android:name="android.intent.action.TIME_SET" />
             <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            <action android:name="com.lanhang.miuix.schedule.EVENT_REMINDER" />
         </intent-filter>
     </receiver>
 

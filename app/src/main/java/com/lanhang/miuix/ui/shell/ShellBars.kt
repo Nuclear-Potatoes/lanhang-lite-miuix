@@ -136,8 +136,15 @@ object BarAnimation {
  */
 @Composable
 fun LanhangTopBar(state: ShellState, large: Boolean) {
+    // 第 140 轮：返回手势期间直接显示父页标题，字号/位置由父页记录的收放度决定，
+    // 由此实现「关于 → 我的」全程小顶栏、只换标题，松手无突变
+    val predictive = ShellScroll.predictiveCollapse
     val spec = TopBarSpec(
-        title = state.title,
+        title = if (predictive != null && ShellScroll.previousBarTitle.isNotBlank()) {
+            ShellScroll.previousBarTitle
+        } else {
+            state.title
+        },
         subtitle = state.subtitle,
         large = large,
         hasBack = state.backAction != null,
@@ -186,6 +193,17 @@ fun rememberBarCollapse(target: Float, scroll: Float): Float {
     val anim = remember { Animatable(target, 1f) }
     var seenTarget by remember { mutableFloatStateOf(target) }
     var seenEnv by remember { mutableIntStateOf(ShellScroll.activeTab) }
+    // 第 138 轮：预测性返回手势期间由 NavPush 逐帧写入覆盖值；
+    // 同步 snap 到内部 anim，松手置 null 时从手势末帧无缝续播，不会跳回旧形态
+    val predictive = ShellScroll.predictiveCollapse
+    LaunchedEffect(predictive) {
+        if (predictive != null) anim.snapTo(predictive)
+    }
+    val actual = predictive ?: anim.value
+    LaunchedEffect(actual) {
+        ShellScroll.setCurrentCollapse(actual)
+    }
+    if (predictive != null) return predictive
     LaunchedEffect(target, scroll) {
         val desired = maxOf(target, scroll)
         val env = ShellScroll.activeTab
@@ -303,7 +321,9 @@ private fun TopBar(
             val titleFade = remember { Animatable(1f) }
             var titleSeen by remember { mutableStateOf(false) }
             LaunchedEffect(spec.title) {
-                if (!titleSeen) {
+                if (!titleSeen || ShellScroll.predictiveCollapse != null) {
+                    // 手势期间标题从当前页换成父页：字号与位置不变，直接满 alpha 替换，
+                    // 不做 360ms 淡入（否则手势还没结束标题仍半透明）
                     titleSeen = true
                     titleFade.snapTo(1f)
                 } else {

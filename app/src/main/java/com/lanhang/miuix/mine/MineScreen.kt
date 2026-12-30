@@ -3,6 +3,10 @@ package com.lanhang.miuix.mine
 import com.lanhang.miuix.ui.miuix.pressableRow
 import com.lanhang.miuix.ui.miuix.accentColor
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,13 +31,20 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -64,11 +75,13 @@ import com.lanhang.miuix.ui.miuix.NexioSettingCard
 import com.lanhang.miuix.ui.miuix.NexioSettingSearchBar
 import com.lanhang.miuix.ui.miuix.NexioThemePreviewCards
 import com.lanhang.miuix.ui.miuix.NexioUpdateHeroCard
+import com.lanhang.miuix.ui.miuix.NexioUpdateHeroCardContent
+import com.lanhang.miuix.ui.miuix.NexioMotion
 import com.lanhang.miuix.ui.miuix.SettingRow
+import com.lanhang.miuix.ui.miuix.SettingSwitchRow
 import com.lanhang.miuix.ui.miuix.MiuiNavStack
 import com.lanhang.miuix.ui.miuix.rememberPageListStates
 import com.lanhang.miuix.ui.miuix.showMiuixConfirm
-import com.lanhang.miuix.ui.miuix.showMiuixInfo
 import com.lanhang.miuix.ui.shell.ReportListScroll
 import com.lanhang.miuix.ui.shell.ScrollToTop
 import com.lanhang.miuix.ui.shell.animateScrollToTopSlow
@@ -132,6 +145,9 @@ object MinePage {
     /** 第七十三轮第 2 条：账号与安全 → 权限控制（谁能看到手机号、邮箱…） */
     const val PRIVACY_CONTROL = 19
 
+    /** 第 128 轮：关于 → 更新日志（独立二级页面） */
+    const val UPDATE_LOG = 20
+
     /**
      * 通讯录里点「查看个人主页」（2026-10-26 新增）。
      *
@@ -150,7 +166,7 @@ object MinePage {
     fun depth(page: Int): Int = when (page) {
         ROOT -> 0
         APPEARANCE, TOOLS, ABOUT, IM_CHAT, PROFILE_OTHER, MOMENTS_FILTER, CLASS_REMINDER,
-        FRIEND_REQUESTS, NOTIFY_SETTINGS, ACCOUNT_SECURITY, PRIVACY_CONTROL -> 2
+        FRIEND_REQUESTS, NOTIFY_SETTINGS, ACCOUNT_SECURITY, PRIVACY_CONTROL, UPDATE_LOG -> 2
         else -> 1
     }
 
@@ -174,6 +190,7 @@ object MinePage {
         NOTIFY_SETTINGS -> R.string.notify_settings_title
         ACCOUNT_SECURITY -> R.string.account_security_title
         PRIVACY_CONTROL -> R.string.privacy_control_title
+        UPDATE_LOG -> R.string.settings_update_log_title
         else -> R.string.tab_mine
     }
 }
@@ -232,6 +249,14 @@ data class MineUiState(
  * 身份码、相册、个人主页、设置下的三页都是**本栈内的二级页**，
  * 统一走 [miuixPushTransform]（只有一张纸在动），返回键由 [MineFragment] 拦。
  */
+
+/** 第 163 轮：设置页搜索态的返回拦截钩子（由 [MineFragment] 在 goBack() 里先问一句） */
+object MineSettingsSearchNav {
+    var backOnce: (() -> Boolean)? = null
+    /** 搜索态开关：让 Fragment 在搜索时关掉 MiuiNavStack 的预测性返回动画，交给 BackHandler 清关键词 */
+    val searching = androidx.compose.runtime.mutableStateOf(false)
+}
+
 @Composable
 fun MineScreen(
     state: MineUiState,
@@ -271,9 +296,16 @@ fun MineScreen(
     onThemePreset: (Boolean) -> Unit = {},
     onMaterial: () -> Unit,
     onLanguage: () -> Unit,
+    /** 第 132 轮：预测性返回的真正 pop（根页传 null，避免吞掉退出返回） */
+    onBack: (() -> Unit)? = null,
+    /** 外观就地二级菜单的选中回调 */
+    onThemeMode: (String) -> Unit = {},
+    onMaterialLevel: (com.lanhang.miuix.ui.miuix.NexioMaterialLevel) -> Unit = {},
+    onLanguageMode: (String) -> Unit = {},
     onExport: () -> Unit,
     onDebugSchedule: () -> Unit,
     onDiagnostics: () -> Unit,
+    onOpenUpdateLog: () -> Unit = {},
     onLogout: () -> Unit,
     onRefreshIdCard: () -> Unit,
     /** 我的页头像右下角铅笔角标改完头像后，由 Fragment 重新读本地头像刷新显示 */
@@ -302,7 +334,35 @@ fun MineScreen(
     // rememberLazyListState() 跟着没了。key 用 MinePage 编号，同一页每次进来都取回自己那份。
     val pageLists = rememberPageListStates("mine")
     // 第 124 轮：设置目录页搜索框（按标题/副标题过滤分组行）
-    var settingsQuery by remember { mutableStateOf("") }
+    val settingsQuery = remember { mutableStateOf("") }
+    // 第 163 轮（用户：「在搜索设置项中，如果触发返回应该取消搜索状态，而不是回到上一级」）：
+    // 与通讯录 ContactsUiState.backOnce() 同一口径 —— 物理返回、顶栏返回箭头、预测性返回手势
+    // 一律先问这里；有关键词就清空搜索留在设置页，没关键词才真正退一级。
+    // state 是 data class，每次进页面都是新实例；backOnce 只注册一次，
+    // 必须通过 rememberUpdatedState 读最新 state，否则捕获的永远是首次组合的 MinePage.ROOT。
+    val latestState by rememberUpdatedState(state)
+    DisposableEffect(Unit) {
+        MineSettingsSearchNav.backOnce = {
+            if (latestState.page == MinePage.SETTINGS && settingsQuery.value.isNotEmpty()) {
+                settingsQuery.value = ""
+                true
+            } else {
+                false
+            }
+        }
+        onDispose {
+            MineSettingsSearchNav.backOnce = null
+            MineSettingsSearchNav.searching.value = false
+        }
+    }
+    DisposableEffect(state.page, settingsQuery.value) {
+        MineSettingsSearchNav.searching.value =
+            state.page == MinePage.SETTINGS && settingsQuery.value.isNotEmpty()
+        onDispose { }
+    }
+    BackHandler(enabled = MineSettingsSearchNav.searching.value) {
+        settingsQuery.value = ""
+    }
 
     // 2026-11-03 第六十轮（用户第 3 条）：检查更新的状态放在这一层，**不放进「关于」页的 item**。
     // LazyColumn 的 item 滚出屏幕就会被回收，正在查的时候滑下去再滑回来，
@@ -311,11 +371,61 @@ fun MineScreen(
     var updateChecking by remember { mutableStateOf(false) }
     var updateHint by remember { mutableStateOf<String?>(null) }
 
-    // 统一转场：几何/时长/曲线全在 ui/miuix/NavPush.kt 的 NavMotion 里（第十轮重写）
+    // 第 129 轮：大版本号浮现只在「新进入关于页」时播一次；
+    // 「关于 ↔ 更新日志」往返时直接显示完整版本号，不重播（与参考录屏一致）。
+    var lastMinePage by remember { mutableStateOf(state.page) }
+    var animateVersionHero by remember { mutableStateOf(true) }
+    if (lastMinePage != state.page) {
+        animateVersionHero = state.page == MinePage.ABOUT && lastMinePage != MinePage.UPDATE_LOG
+        lastMinePage = state.page
+    }
+
+    // 第 147 轮：按 Nexio UpdateSettingsScreen.HeroOpenCard 重做「更新日志翻动」——
+    // 关于页 Hero 版本卡原地 180° 翻面（背面是日志摘要 + 查看全部入口）；
+    // 完整更新日志页走常规横向推入，不再叠加整页翻转（移除 FlipPageStack）。
+    // Nexio HeroRectRef：普通引用，滚动时 onGloballyPositioned 逐帧写也不触发重组
+    val heroRectRef = remember { arrayOf<androidx.compose.ui.geometry.Rect?>(null) }
+    var heroOpen by remember { mutableStateOf(false) }
+    var heroMounted by remember { mutableStateOf(false) }
+    val heroClosing = remember { mutableStateOf(false) }
+    var heroSettled by remember { mutableStateOf(false) }
+    val heroProgress = remember { Animatable(0f) }
+    val heroRootView = androidx.compose.ui.platform.LocalView.current
+    LaunchedEffect(heroOpen) {
+        if (heroOpen) {
+            heroMounted = true
+            heroClosing.value = false
+            heroSettled = false
+            // 第 158 轮：外层走线性时钟，翻面/长高两段曲线在 HeroFlipCard 内部各自整形
+            heroProgress.animateTo(
+                1f,
+                tween(NexioMotion.HERO_FLIP_OPEN_MS, easing = LinearEasing),
+            )
+            heroSettled = true
+        } else if (heroMounted) {
+            heroSettled = false
+            heroClosing.value = true
+            heroProgress.animateTo(
+                0f,
+                tween(NexioMotion.HERO_FLIP_CLOSE_MS, easing = LinearEasing),
+            )
+            heroMounted = false
+            heroClosing.value = false
+        }
+    }
+    // 第 152 轮：进入完整更新日志、以及从它返回关于页时，都保持卡片翻开态（背面），
+    // 不再 snapTo(0f) 复位；只有用户在关于页主动点遮罩/按返回键时才翻回正面。
+    // 卡片翻开态优先消费系统返回，不直接退出关于页（Nexio NavigationBackHandlerFor）
+    BackHandler(enabled = heroOpen && state.page == MinePage.ABOUT) {
+        heroOpen = false
+    }
     MiuiNavStack(
         key = state.page,
         forward = state.forward,
         pageBackground = colorResource(R.color.page_bg),
+        // 仅在关于页且卡片翻开时暂停页面栈预测性返回（交给 BackHandler 合卡）；
+        // 在完整更新日志页仍开启预测性返回，保证手势返回正常跟手
+        onBack = if (heroOpen && state.page == MinePage.ABOUT) null else onBack,
     ) { pageKey: Any ->
         val page = pageKey as Int
         // 每页自带不透明底色：推入/退出时两页会重叠，透明根会透出下面那一页
@@ -511,6 +621,9 @@ fun MineScreen(
             // 成绩：2026-10-26 第六轮从底栏降到这里（底栏那个位置让给「工作」）
             MinePage.GRADES -> Box(pageModifier) { GradesScreen(listState = pageLists.of(MinePage.GRADES)) }
 
+            // 第 128 轮：更新日志独立二级页面
+            MinePage.UPDATE_LOG -> Box(pageModifier) { UpdateLogScreen() }
+
             // 工作圈过滤 / 上课提醒：都是自带 LazyColumn 的设置页，整页交给它们
             // （第三十一轮；滚动状态仍按 MinePage 编号复用自己的那份）
             MinePage.MOMENTS_FILTER -> Box(pageModifier) {
@@ -525,8 +638,125 @@ fun MineScreen(
                 )
             }
 
+            // 第 149 轮：Hero 翻面浮层挂在「关于」页内部 —— 点「查看全部更新日志」时
+            // 卡片保持翻开态随关于页一起被横向推入的新页盖住，绝不叠加关卡翻转动画。
+            MinePage.ABOUT -> Box(pageModifier) {
+                val aboutListState = pageLists.of(MinePage.ABOUT)
+                ReportListScroll(aboutListState, ShellState.TAB_MINE)
+                com.lanhang.miuix.ui.shell.ScrollToTopEffect(ShellState.TAB_MINE) {
+                    aboutListState.animateScrollToTopSlow()
+                }
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            // 一次性开关：只在浮层挂载/卸载时重建 RenderEffect，不逐帧重算模糊
+                            renderEffect = if (
+                                heroMounted && android.os.Build.VERSION.SDK_INT >= 31
+                            ) {
+                                androidx.compose.ui.graphics.BlurEffect(
+                                    null, 12f, 12f, androidx.compose.ui.graphics.TileMode.Clamp,
+                                )
+                            } else null
+                        },
+                    state = aboutListState,
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
+                ) {
+                    settingsAboutItems(
+                        state = state,
+                        animateVersion = animateVersionHero,
+                        onDiagnostics = onDiagnostics,
+                        onFlip = { if (heroRectRef[0] != null) heroOpen = true },
+                        updateChecking = updateChecking,
+                        updateHint = updateHint,
+                        heroAlpha = { if (heroMounted) 0f else 1f },
+                        onHeroBounds = { heroRectRef[0] = it },
+                        heroInteractive = !heroMounted,
+                        onCheckUpdate = {
+                            val ctx = checkUpdateContext
+                            if (!state.version.any { it.isDigit() }) {
+                                updateHint = ctx.getString(R.string.settings_check_update_no_version)
+                            } else {
+                                updateHint = null
+                                UpdatePrompt.checkAndPrompt(
+                                    context = ctx,
+                                    currentVersion = state.version,
+                                    onChecking = { updateChecking = it },
+                                    onHint = { updateHint = it },
+                                )
+                            }
+                        },
+                    )
+                }
+                val heroBounds = heroRectRef[0]
+                if (heroMounted && heroBounds != null) {
+                    HeroFlipOverlay(
+                        rect = heroBounds,
+                        rootHeightPx = heroRootView.height.toFloat(),
+                        progress = heroProgress.asState(),
+                        closing = heroClosing,
+                        interactive = heroSettled,
+                        onClose = { heroOpen = false },
+                        front = {
+                            NexioUpdateHeroCardContent(
+                                appName = stringResource(R.string.app_name),
+                                version = state.version,
+                                dateText = listOfNotNull(
+                                    updateHint?.takeIf { it.isNotBlank() },
+                                    stringResource(R.string.settings_about_tagline),
+                                ).joinToString(" · "),
+                                badgeText = if (updateChecking) {
+                                    stringResource(R.string.settings_check_update_checking)
+                                } else {
+                                    stringResource(R.string.settings_check_update)
+                                },
+                                onBadgeClick = {},
+                                onFlip = {},
+                                animateVersion = false,
+                                appIcon = {
+                                    val context = androidx.compose.ui.platform.LocalContext.current
+                                    val icon = remember(context) {
+                                        runCatching {
+                                            context.packageManager.getApplicationIcon(context.packageName)
+                                                .toBitmap(168, 168)
+                                                .asImageBitmap()
+                                        }.getOrNull()
+                                    }
+                                    if (icon != null) {
+                                        androidx.compose.foundation.Image(
+                                            bitmap = icon,
+                                            contentDescription = null,
+                                            modifier = Modifier
+                                                .size(44.dp)
+                                                .clip(ContinuousRoundedRectangle(12.dp)),
+                                        )
+                                    } else {
+                                        Spacer(Modifier.size(44.dp))
+                                    }
+                                },
+                            )
+                        },
+                        back = {
+                            HeroChangelogBackContent(
+                                version = state.version,
+                                dateText = latestChangelogDate(),
+                                items = latestChangelogItems(),
+                                interactive = heroSettled,
+                                // 不关卡片：保留翻开态，只走新页横向推入（避免翻转+推入叠加）
+                                onOpenFullChangelog = { onOpenUpdateLog() },
+                            )
+                        },
+                    )
+                }
+            }
+
             else -> {
                 val mineListState = pageLists.of(page)
+                // 第 161 轮：外观页二级菜单按 Nexio 液态玻璃菜单（com.kyant.backdrop）原样移植——
+                // 页面内容层挂 layerBackdrop 供菜单玻璃实时采样，菜单浮层作为兄弟节点画在最上层
+                val glassBackdrop = rememberLayerBackdrop()
+                var inlineMenuKey by remember { mutableStateOf<String?>(null) }
+                var inlineMenuAnchor by remember { mutableStateOf<Rect?>(null) }
                 ReportListScroll(mineListState, ShellState.TAB_MINE)
                 // 双击底栏「我的」回到顶部（用 ScrollToTopEffect：从二级页/他人主页返回时
                 // 本页组合会重建，普通 LaunchedEffect 会拿旧 tick 再滚一次顶）
@@ -534,15 +764,15 @@ fun MineScreen(
                     mineListState.animateScrollToTopSlow()
                 }
                 LazyColumn(
-                    modifier = pageModifier,
+                    modifier = pageModifier.layerBackdrop(glassBackdrop),
                     state = mineListState,
                     contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
                 ) {
                     when (page) {
                         MinePage.SETTINGS -> settingsDirectoryItems(
                             state = state,
-                            query = settingsQuery,
-                            onQueryChange = { settingsQuery = it },
+                            queryState = settingsQuery,
+                            onQueryChange = { settingsQuery.value = it },
                             onOpenAppearance = onOpenAppearance,
                             onOpenTools = onOpenTools,
                             onOpenMomentsFilter = onOpenMomentsFilter,
@@ -556,47 +786,22 @@ fun MineScreen(
 
                         MinePage.APPEARANCE -> settingsAppearanceItems(
                             state = state,
+                            onOpenMenu = { key, rect ->
+                                inlineMenuKey = key
+                                inlineMenuAnchor = rect
+                            },
                             onTheme = onTheme,
                             onThemePreset = onThemePreset,
                             onMaterial = onMaterial,
                             onLanguage = onLanguage,
+                            onThemeMode = onThemeMode,
+                            onMaterialLevel = onMaterialLevel,
+                            onLanguageMode = onLanguageMode,
                         )
 
                         MinePage.TOOLS -> settingsToolsItems(
                             onExport = onExport,
                             onDebugSchedule = onDebugSchedule,
-                        )
-
-                        MinePage.ABOUT -> settingsAboutItems(
-                            state = state,
-                            onDiagnostics = onDiagnostics,
-                            updateChecking = updateChecking,
-                            updateHint = updateHint,
-                            onCheckUpdate = {
-                                // 版本号拿不到（packageManager 抛异常的兜底是 "--"）就没法比大小，
-                                // 直接说明情况，别让用户看到一次莫名其妙的「发现新版本」。
-                                // 注意：这一段是普通 lambda，不是 @Composable 作用域，
-                                // 所以文案一律走 context.getString，不能用 stringResource。
-                                val ctx = checkUpdateContext
-                                if (!state.version.any { it.isDigit() }) {
-                                    showMiuixInfo(
-                                        context = ctx,
-                                        title = ctx.getString(R.string.settings_check_update),
-                                        message = ctx.getString(R.string.settings_check_update_no_version),
-                                        confirm = ctx.getString(R.string.common_ok),
-                                    )
-                                } else {
-                                    // 2026-11-15 第八十三轮：检查更新的整条链路收进 UpdatePrompt，
-                                    // 与「打开 App 自动检查一次」共用同一份实现（用户要求走一个渠道）。
-                                    updateHint = null
-                                    UpdatePrompt.checkAndPrompt(
-                                        context = ctx,
-                                        currentVersion = state.version,
-                                        onChecking = { updateChecking = it },
-                                        onHint = { updateHint = it },
-                                    )
-                                }
-                            },
                         )
 
                         else -> mineRootItems(
@@ -613,6 +818,55 @@ fun MineScreen(
                             onAvatarChanged = onAvatarChanged,
                         )
                     }
+                }
+                // 第 161 轮：外观页二级菜单浮层（Nexio LiquidGlassDropdownMenu 原样移植）
+                val mk = inlineMenuKey
+                val ma = inlineMenuAnchor
+                if (mk != null && ma != null) {
+                    val zhMenu = java.util.Locale.getDefault().language == "zh"
+                    val inlineItems = when (mk) {
+                        "theme" -> listOf(
+                            com.lanhang.miuix.ui.miuix.InlineMenuItem("system", if (zhMenu) "跟随系统" else "System"),
+                            com.lanhang.miuix.ui.miuix.InlineMenuItem("light", if (zhMenu) "浅色模式" else "Light"),
+                            com.lanhang.miuix.ui.miuix.InlineMenuItem("dark", if (zhMenu) "深色模式" else "Dark"),
+                        )
+                        "material" -> com.lanhang.miuix.ui.miuix.NexioMaterialLevel.entries.map {
+                            com.lanhang.miuix.ui.miuix.InlineMenuItem(
+                                it.name,
+                                if (zhMenu) it.labelZh else it.labelEn,
+                            )
+                        }
+                        "language" -> com.lanhang.miuix.session.AppLanguage.options.map {
+                            com.lanhang.miuix.ui.miuix.InlineMenuItem(
+                                it,
+                                stringResource(com.lanhang.miuix.session.AppLanguage.labelRes(it)),
+                            )
+                        }
+                        else -> emptyList()
+                    }
+                    val inlineSelected = when (mk) {
+                        "theme" -> com.lanhang.miuix.session.Session.themeMode
+                        "material" -> com.lanhang.miuix.ui.miuix.NexioStyle.level.name
+                        "language" -> com.lanhang.miuix.session.Session.language
+                        else -> ""
+                    }
+                    com.lanhang.miuix.ui.miuix.NexioInlineMenu(
+                        visible = true,
+                        items = inlineItems,
+                        selectedKey = inlineSelected,
+                        backdrop = glassBackdrop,
+                        anchorRect = ma,
+                        onSelect = { k ->
+                            when (mk) {
+                                "theme" -> onThemeMode(k)
+                                "material" -> runCatching {
+                                    onMaterialLevel(com.lanhang.miuix.ui.miuix.NexioMaterialLevel.valueOf(k))
+                                }
+                                "language" -> onLanguageMode(k)
+                            }
+                        },
+                        onDismiss = { inlineMenuKey = null },
+                    )
                 }
             }
         }
@@ -887,7 +1141,7 @@ private fun MineRow(
 
 private fun androidx.compose.foundation.lazy.LazyListScope.settingsDirectoryItems(
     state: MineUiState,
-    query: String,
+    queryState: androidx.compose.runtime.State<String>,
     onQueryChange: (String) -> Unit,
     onOpenAppearance: () -> Unit,
     onOpenTools: () -> Unit,
@@ -899,12 +1153,17 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsDirectoryItem
     onLogout: () -> Unit,
 ) {
     // 第 124 轮：按 Nexio 设置主页复刻 —— 胶囊搜索栏 + 彩色图标块 + 无分隔线分组卡片
-    fun hit(vararg texts: String?): Boolean =
-        query.isBlank() || texts.any { !it.isNullOrBlank() && it.contains(query, ignoreCase = true) }
+    // 第 162 轮：搜索原先只在 LazyColumn DSL 外层读 query、状态变更不会重算 → 像装饰；
+    // 改为在 item 组合内读 queryState.value，并补上关键词别名与空结果提示，真正可过滤。
+    fun hit(vararg texts: String?): Boolean {
+        val q = queryState.value.trim()
+        return q.isEmpty() || texts.any { !it.isNullOrBlank() && it.contains(q, ignoreCase = true) }
+    }
 
     item("search") {
+        val q = queryState.value
         NexioSettingSearchBar(
-            query = query,
+            query = q,
             onQueryChange = onQueryChange,
             hint = stringResource(R.string.settings_search_hint),
         )
@@ -913,10 +1172,22 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsDirectoryItem
         val ctx = androidx.compose.ui.platform.LocalContext.current
         val reminderSummary = com.lanhang.miuix.schedule.ClassReminderStore.summary(ctx)
         val notifySummary = ImSupport.notifySummary(ctx)
-        val showAppearance = hit(stringResource(R.string.settings_appearance), state.themeLabel)
-        val showTools = hit(stringResource(R.string.settings_schedule_tools), stringResource(R.string.settings_tools_summary))
-        val showReminder = hit(stringResource(R.string.class_reminder_title), reminderSummary)
-        val showNotify = ImSupport.ENABLED && hit(stringResource(R.string.notify_settings_title), notifySummary)
+        val showAppearance = hit(
+            stringResource(R.string.settings_appearance), state.themeLabel,
+            "主题", "材质", "语言", "深色", "浅色", "外观", "theme", "material", "language",
+        )
+        val showTools = hit(
+            stringResource(R.string.settings_schedule_tools), stringResource(R.string.settings_tools_summary),
+            "导出", "ics", "csv", "调试", "课表", "export",
+        )
+        val showReminder = hit(
+            stringResource(R.string.class_reminder_title), reminderSummary,
+            "提醒", "上课", "通知", "reminder",
+        )
+        val showNotify = ImSupport.ENABLED && hit(
+            stringResource(R.string.notify_settings_title), notifySummary,
+            "通知", "私信", "消息", "notify",
+        )
         if (showAppearance || showTools || showReminder || showNotify) {
             NexioSectionLabel(stringResource(R.string.settings_general_section))
             NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
@@ -963,7 +1234,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsDirectoryItem
         val momentsSummary = com.lanhang.miuix.moments.MomentsFilterStore.summary(
             androidx.compose.ui.platform.LocalContext.current,
         )
-        if (hit(stringResource(R.string.moments_filter_title), momentsSummary)) {
+        if (hit(stringResource(R.string.moments_filter_title), momentsSummary, "关键词", "过滤", "工作圈", "filter")) {
             NexioSectionLabel(stringResource(R.string.settings_moments_section))
             NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                 SettingRow(
@@ -977,9 +1248,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsDirectoryItem
         }
     }
     item("directoryAccount") {
-        val showAccount = hit(stringResource(R.string.settings_account), state.account)
-        val showSecurity = hit(stringResource(R.string.account_security_title), stringResource(R.string.privacy_control_summary))
-        val showLogout = hit(stringResource(R.string.action_logout), stringResource(R.string.settings_logout_summary))
+        val showAccount = hit(stringResource(R.string.settings_account), state.account, "账号", "学号", "account")
+        val showSecurity = hit(
+            stringResource(R.string.account_security_title), stringResource(R.string.privacy_control_summary),
+            "安全", "隐私", "密码", "手机号", "security", "privacy",
+        )
+        val showLogout = hit(stringResource(R.string.action_logout), stringResource(R.string.settings_logout_summary), "退出", "登出", "logout")
         if (showAccount || showSecurity || showLogout) {
             NexioSectionLabel(stringResource(R.string.settings_account_section))
             NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
@@ -1012,6 +1286,46 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsDirectoryItem
             }
         }
     }
+    item("searchEmpty") {
+        val q = queryState.value.trim()
+        if (q.isNotEmpty()) {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val reminderSummary = com.lanhang.miuix.schedule.ClassReminderStore.summary(ctx)
+            val notifySummary = ImSupport.notifySummary(ctx)
+            val any = hit(
+                stringResource(R.string.settings_appearance), state.themeLabel,
+                "主题", "材质", "语言", "深色", "浅色", "外观", "theme", "material", "language",
+            ) || hit(
+                stringResource(R.string.settings_schedule_tools), stringResource(R.string.settings_tools_summary),
+                "导出", "ics", "csv", "调试", "课表", "export",
+            ) || hit(
+                stringResource(R.string.class_reminder_title), reminderSummary,
+                "提醒", "上课", "通知", "reminder",
+            ) || (ImSupport.ENABLED && hit(
+                stringResource(R.string.notify_settings_title), notifySummary,
+                "通知", "私信", "消息", "notify",
+            )) || hit(
+                stringResource(R.string.moments_filter_title),
+                "关键词", "过滤", "工作圈", "filter",
+            ) || hit(
+                stringResource(R.string.settings_account), state.account, "账号", "学号", "account",
+            ) || hit(
+                stringResource(R.string.account_security_title), stringResource(R.string.privacy_control_summary),
+                "安全", "隐私", "密码", "手机号", "security", "privacy",
+            ) || hit(
+                stringResource(R.string.action_logout), stringResource(R.string.settings_logout_summary),
+                "退出", "登出", "logout",
+            )
+            if (!any) {
+                NexioSectionLabel("搜索结果")
+                com.lanhang.miuix.ui.miuix.NexioSettingCard(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                ) {
+                    SettingRow(title = "未找到与「$q」相关的设置项", summary = "试试搜索：外观、提醒、通知、账号、退出")
+                }
+            }
+        }
+    }
     item("directoryFooter") {
         SettingsFooter()
     }
@@ -1019,10 +1333,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsDirectoryItem
 
 private fun androidx.compose.foundation.lazy.LazyListScope.settingsAppearanceItems(
     state: MineUiState,
+    onOpenMenu: (String, Rect) -> Unit,
     onTheme: () -> Unit,
     onThemePreset: (Boolean) -> Unit,
     onMaterial: () -> Unit,
     onLanguage: () -> Unit,
+    onThemeMode: (String) -> Unit,
+    onMaterialLevel: (com.lanhang.miuix.ui.miuix.NexioMaterialLevel) -> Unit,
+    onLanguageMode: (String) -> Unit,
 ) {
     // 第 124 轮：按 Nexio「应用个性化」复刻 —— 浅/深双预览卡 + 无分隔线分组卡片
     item("appearancePreview") {
@@ -1031,25 +1349,59 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsAppearanceIte
             onSelect = onThemePreset,
         )
     }
+    // 第 161 轮：二级菜单改为 Nexio 液态玻璃菜单原样移植（浮层在页面顶层，这里只上报触发区矩形）
     item("appearance") {
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val bounds = remember { androidx.compose.runtime.mutableStateMapOf<String, Rect>() }
+        fun rowMod(key: String) = Modifier.onGloballyPositioned { bounds[key] = it.boundsInRoot() }
+        fun openMenu(key: String) {
+            val b = bounds[key] ?: return
+            val h = with(density) { 34.dp.toPx() }
+            val w = with(density) { 104.dp.toPx() }
+            val padEnd = with(density) { 16.dp.toPx() }
+            onOpenMenu(
+                key,
+                Rect(
+                    left = b.right - padEnd - w,
+                    top = b.center.y - h / 2f,
+                    right = b.right - padEnd,
+                    bottom = b.center.y + h / 2f,
+                ),
+            )
+        }
+
         NexioSectionLabel(stringResource(R.string.settings_appearance))
         NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
             SettingRow(
                 title = stringResource(R.string.settings_theme_title),
                 value = state.themeLabel,
-                onClick = onTheme,
+                onClick = { openMenu("theme") },
+                modifier = rowMod("theme"),
             )
             SettingRow(
                 title = stringResource(R.string.settings_material_title),
                 value = state.materialLabel.ifBlank {
                     stringResource(R.string.settings_material_summary)
                 },
-                onClick = onMaterial,
+                onClick = { openMenu("material") },
+                modifier = rowMod("material"),
             )
             SettingRow(
                 title = stringResource(R.string.settings_language),
                 value = state.languageLabel,
-                onClick = onLanguage,
+                onClick = { openMenu("language") },
+                modifier = rowMod("language"),
+            )
+            // 第 155 轮：只有「开启 / 关闭」两个状态的功能不再展开二级菜单，
+            // 按用户要求直接用 MIUI 样式开关（Nexio 外观页同款）。
+            SettingSwitchRow(
+                title = stringResource(R.string.settings_predictive_back),
+                summary = stringResource(R.string.settings_predictive_back_summary),
+                checked = com.lanhang.miuix.ui.miuix.PredictiveBack.enabled,
+                enabled = com.lanhang.miuix.ui.miuix.PredictiveBack.supported,
+                onCheckedChange = {
+                    com.lanhang.miuix.ui.miuix.PredictiveBack.setPredictiveBackEnabled(it)
+                },
             )
         }
     }
@@ -1097,19 +1449,29 @@ private fun openUrl(context: android.content.Context, url: String) {
 
 private fun androidx.compose.foundation.lazy.LazyListScope.settingsAboutItems(
     state: MineUiState,
+    animateVersion: Boolean,
     onDiagnostics: () -> Unit,
+    onFlip: () -> Unit,
     updateChecking: Boolean,
     updateHint: String?,
     onCheckUpdate: () -> Unit,
+    heroAlpha: () -> Float = { 1f },
+    onHeroBounds: (androidx.compose.ui.geometry.Rect) -> Unit = {},
+    heroInteractive: Boolean = true,
 ) {
     // 第二十四轮：参考 nexio 课程表的「关于」页重排 ——
     // 顶部一块居中的图标 / 名字 / 版本号当封面，下面才是条目；不再是一进来就一列清单。
     item("aboutHero") {
         AboutHero(
             version = state.version,
+            animateVersion = animateVersion,
             updateChecking = updateChecking,
             updateHint = updateHint,
             onCheckUpdate = onCheckUpdate,
+            onFlip = onFlip,
+            alpha = heroAlpha,
+            onBoundsChanged = onHeroBounds,
+            interactive = heroInteractive,
         )
     }
     item("aboutApp") {
@@ -1127,18 +1489,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsAboutItems(
                 title = stringResource(R.string.settings_account),
                 value = state.account,
             )
-            // 2026-11-03 第六十轮（用户第 3 条「参考上游项目，做一下检查更新功能」）：
-            // 入口紧挨着「应用版本」—— 想知道自己是什么版本的人，点一下就能知道有没有更新。
-            // 正在查的时候把 onClick 置空，避免连点叠出多次请求。
-            SettingRow(
-                title = stringResource(R.string.settings_check_update),
-                summary = when {
-                    updateChecking -> stringResource(R.string.settings_check_update_checking)
-                    !updateHint.isNullOrBlank() -> updateHint
-                    else -> null
-                },
-                onClick = if (updateChecking) null else onCheckUpdate,
-            )
+            // 第 127 轮：检查更新入口已放到顶部 Hero 卡的蓝色胶囊，删除这里重复的检查更新行
         }
     }
     item("aboutDiagnostics") {
@@ -1196,9 +1547,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsAboutItems(
 @Composable
 private fun AboutHero(
     version: String,
+    animateVersion: Boolean,
     updateChecking: Boolean,
     updateHint: String?,
     onCheckUpdate: () -> Unit,
+    onFlip: () -> Unit,
+    alpha: () -> Float,
+    onBoundsChanged: (androidx.compose.ui.geometry.Rect) -> Unit,
+    interactive: Boolean,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     // 自适应图标走系统 ApplicationInfo，拿到的就是桌面上那枚（不用另外做一张图）
@@ -1222,7 +1578,12 @@ private fun AboutHero(
             stringResource(R.string.settings_check_update)
         },
         onBadgeClick = if (updateChecking) {{}} else onCheckUpdate,
-        onLogClick = if (updateChecking) {{}} else onCheckUpdate,
+        // 第 141 轮：点卡片 / 更新日志入口触发 180° 翻面，背面再进独立二级页
+        onFlip = onFlip,
+        animateVersion = animateVersion,
+        alpha = alpha,
+        onBoundsChanged = onBoundsChanged,
+        interactive = interactive,
         appIcon = {
             if (icon != null) {
                 Image(

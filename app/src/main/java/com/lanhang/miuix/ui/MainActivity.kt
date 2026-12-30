@@ -606,6 +606,7 @@ class MainActivity : AppCompatActivity() {
         actionIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
         onAction: (() -> Unit)? = null,
     ) {
+        capturePreviousBar(title)
         shell.title = title
         shell.backAction = null
         shell.homeAction = null
@@ -634,6 +635,7 @@ class MainActivity : AppCompatActivity() {
         actionIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
         actionContentDescription: String? = null,
     ) {
+        capturePreviousBar(title)
         shell.title = title
         shell.backAction = onBack
         shell.homeAction = onHome
@@ -641,6 +643,20 @@ class MainActivity : AppCompatActivity() {
         shell.actionIcon = actionIcon
         shell.actionContentDescription = actionContentDescription
         shell.onAction = if (actionText == null && actionIcon == null) null else onAction
+    }
+
+    /**
+     * 第 140 轮：记住切换前的顶栏标题与收放度（文字大小与位置）。
+     * 预测性返回手势期间据此从当前页平滑过渡到父页，父页若是收起的小顶栏就全程保持缩小，
+     * 绝不会先把当前页放大成大标题再在松手时突变回父页的小标题。
+     */
+    private fun capturePreviousBar(nextTitle: String) {
+        val prev = shell.title
+        if (prev.isNotBlank() && prev != nextTitle) {
+            com.lanhang.miuix.ui.shell.ShellScroll.previousBarTitle = prev
+            com.lanhang.miuix.ui.shell.ShellScroll.previousBarCollapse =
+                com.lanhang.miuix.ui.shell.ShellScroll.currentCollapse
+        }
     }
 
     /** 设置页「课表工具 → 调试」入口：手动握手并拉一次课表原始数据 */

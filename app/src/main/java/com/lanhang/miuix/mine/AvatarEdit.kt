@@ -35,6 +35,7 @@ import com.lanhang.miuix.R
 import com.lanhang.miuix.session.Session
 import com.lanhang.miuix.settings.AvatarChanger
 import com.lanhang.miuix.settings.MyAvatarGuard
+import com.lanhang.miuix.ui.miuix.MiuixDialogCard
 import com.lanhang.miuix.ui.miuix.showMiuixConfirm
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -139,7 +140,7 @@ fun AvatarEditHost(
     val preview = pendingPreview
     if (uri != null && preview != null) {
         Dialog(onDismissRequest = { pendingUri = null }) {
-            Card {
+            MiuixDialogCard {
                 Column(
                     modifier = Modifier.padding(18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,

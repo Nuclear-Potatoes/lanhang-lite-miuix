@@ -44,6 +44,8 @@ data class ManualCourse(
      */
     val startMinute: Int = -1,
     val endMinute: Int = -1,
+    /** 课程备注（第 130 轮：详情浮层「添加备注」与编辑页共用） */
+    val note: String = "",
 ) {
     /** 开过自定义时间吗 */
     val hasCustomTime: Boolean get() = startMinute in 0..1439 && endMinute in 0..1439
@@ -144,6 +146,7 @@ object ManualCourseStore {
                             oddEven = o.optString("oe"),
                             startMinute = o.optInt("sm", -1),
                             endMinute = o.optInt("em", -1),
+                            note = o.optString("nt"),
                         )
                     )
                 }
@@ -180,6 +183,7 @@ object ManualCourseStore {
                     put("oe", c.oddEven)
                     put("sm", c.startMinute)
                     put("em", c.endMinute)
+                    put("nt", c.note)
                 }
             )
         }
@@ -212,4 +216,21 @@ object ManualCourseStore {
         load()
             .filter { it.dayOfWeek == dayIndex && it.name.isNotBlank() && it.inWeek(week) }
             .map { it.toCourseItem() }
+
+    /** 课程备注：手动课读 [ManualCourse.note]，教务课按课名存本机 */
+    fun noteOf(name: String, manualId: String?): String {
+        if (manualId != null) {
+            return all().firstOrNull { it.id == manualId }?.note.orEmpty()
+        }
+        return prefs().getString("note_$name", "").orEmpty()
+    }
+
+    fun setNote(name: String, manualId: String?, note: String) {
+        if (manualId != null) {
+            val c = load().firstOrNull { it.id == manualId } ?: return
+            upsert(c.copy(note = note))
+        } else {
+            prefs().edit().putString("note_$name", note).apply()
+        }
+    }
 }

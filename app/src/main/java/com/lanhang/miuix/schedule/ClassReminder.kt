@@ -610,10 +610,14 @@ class ClassReminderReceiver : BroadcastReceiver() {
                 ClassReminder.handleClassEnded(app, intent.getStringExtra(ClassReminder.EXTRA_KEY))
             ClassReminder.ACTION_NEXT_DAY -> ClassReminder.showNextDayNow(app)
             ClassReminder.ACTION_RESYNC -> ClassReminder.rearm(app)
+            ScheduleEventReminder.ACTION ->
+                ScheduleEventReminder.handle(app, intent.getStringExtra(ScheduleEventReminder.EXTRA_EVENT_ID))
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_MY_PACKAGE_REPLACED,
             Intent.ACTION_TIME_CHANGED,
             Intent.ACTION_TIMEZONE_CHANGED -> ClassReminder.rearm(app)
         }
+        // 第 165 轮：日程提醒与上课提醒共用系统广播入口，开机/换时区/闹钟响过都同步续排
+        runCatching { ScheduleEventReminder.rearm(app) }
     }
 }

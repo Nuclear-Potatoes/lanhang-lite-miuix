@@ -5,7 +5,6 @@ import android.content.Context
 import com.lanhang.miuix.BuildConfig
 import com.lanhang.miuix.R
 import com.lanhang.miuix.ui.miuix.showMiuixConfirm
-import com.lanhang.miuix.ui.miuix.showMiuixInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -76,9 +75,17 @@ object UpdatePrompt {
         onChecking: (Boolean) -> Unit = {},
         onHint: (String) -> Unit = {},
     ) {
-        // 演示版：不连任何外部服务（包括 GitHub 更新检查）
-        if (BuildConfig.DEMO) return
-        if (inFlight) return
+        // 第 128 轮：演示版不连外部服务，但手动点击时必须给出明确反馈，
+        // 不能静默 return 让用户以为「检查更新」是假按钮（启动检查仍保持静默）
+        if (BuildConfig.DEMO) {
+            // 第 138 轮：点检查更新不再弹窗，结果只回传版本号下方的文字提示
+            onHint(context.getString(R.string.settings_check_update_demo))
+            return
+        }
+        if (inFlight) {
+            onHint(context.getString(R.string.settings_check_update_checking))
+            return
+        }
         inFlight = true
         onChecking(true)
         scope.launch {
@@ -135,17 +142,8 @@ object UpdatePrompt {
                 }
 
                 UpdateChecker.Result.Latest -> {
+                    // 第 138 轮：已是最新只在版本号下方内联显示，不再弹窗
                     onHint(context.getString(R.string.settings_check_update_latest))
-                    if (silent) return@launch
-                    showMiuixInfo(
-                        context = context,
-                        title = context.getString(R.string.settings_check_update),
-                        message = context.getString(
-                            R.string.settings_check_update_latest_message,
-                            currentVersion,
-                        ),
-                        confirm = context.getString(R.string.common_ok),
-                    )
                 }
 
                 is UpdateChecker.Result.Failed -> {
@@ -156,17 +154,8 @@ object UpdatePrompt {
                             " repo=" + UpdateSource.REPO +
                             " proxy=" + if (UpdateSource.apiUrl("https://api.github.com/").startsWith("https://api.github.com/")) "直连" else "中转",
                     )
+                    // 第 138 轮：失败同样只用内联提示，检查更新不再弹无关弹窗
                     onHint(context.getString(R.string.settings_check_update_failed))
-                    if (silent) return@launch
-                    showMiuixInfo(
-                        context = context,
-                        title = context.getString(R.string.settings_check_update),
-                        message = context.getString(
-                            R.string.settings_check_update_failed_message,
-                            result.message,
-                        ),
-                        confirm = context.getString(R.string.common_ok),
-                    )
                 }
             }
         }

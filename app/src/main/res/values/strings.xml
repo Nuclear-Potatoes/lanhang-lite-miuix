@@ -86,6 +86,8 @@
     <string name="settings_check_update_latest_message">当前已是最新版本（%1$s）。</string>
     <string name="settings_check_update_failed">检查失败</string>
     <string name="settings_check_update_failed_message">检查失败：%1$s</string>
+    <string name="settings_check_update_demo">演示版不连接外部更新服务</string>
+    <string name="settings_update_log_title">更新日志</string>
     <!-- 第 119 轮：鉴权更新源在 App 内下载后拉起安装 -->
     <string name="settings_update_downloading">正在下载更新包…</string>
     <string name="settings_update_download_failed">下载失败：%1$s</string>
@@ -278,6 +280,10 @@
     <string name="settings_language_system">跟随系统</string>
     <string name="settings_language_zh">简体中文</string>
     <string name="settings_language_en">English</string>
+    <string name="settings_predictive_back">预测性返回动画</string>
+    <string name="settings_predictive_back_on">开启</string>
+    <string name="settings_predictive_back_off">关闭</string>
+    <string name="settings_predictive_back_summary">返回手势实时预览页面退场（Android 14+）</string>
     <string name="settings_week_empty">第 %1$d 周课表为空</string>
     <string name="settings_diagnostics_subject">蓝航 Lite 诊断日志</string>
     <string name="settings_diagnostics_chooser">分享诊断信息</string>

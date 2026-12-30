@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -112,6 +113,33 @@ object ShellScroll {
         private set
 
     val collapsed: Boolean get() = progress > 0.995f
+
+    /**
+     * 第 138 轮：预测性返回手势驱动的顶栏收放覆盖值（0 = 大标题、1 = 小顶栏）。
+     * 非 null 时顶栏直接跟手取这个值，松手/取消后由 [setPredictiveCollapse](null) 交还
+     * `rememberBarCollapse`；这样小顶栏返回大顶栏页时，顶栏高度/字号/返回键会与手势同拍渐变。
+     */
+    private var _predictiveCollapse by mutableStateOf<Float?>(null)
+    val predictiveCollapse: Float? get() = _predictiveCollapse
+
+    fun setPredictiveCollapse(value: Float?) {
+        _predictiveCollapse = value
+    }
+
+    /** 当前顶栏实际收放度（0 = 大标题、1 = 缩小），由 rememberBarCollapse 同步 */
+    private var _currentCollapse by mutableFloatStateOf(1f)
+    val currentCollapse: Float get() = _currentCollapse
+
+    fun setCurrentCollapse(value: Float) {
+        _currentCollapse = value
+    }
+
+    /**
+     * 第 140 轮：进入当前页之前的顶栏快照（标题 + 收放度，即文字大小与位置）。
+     * 预测性返回手势期间据此还原父页形态，父页是收起小顶栏就全程保持缩小。
+     */
+    var previousBarTitle by mutableStateOf("")
+    var previousBarCollapse by mutableFloatStateOf(1f)
 
     /**
      * 页面/视图上报自己的滚动进度。

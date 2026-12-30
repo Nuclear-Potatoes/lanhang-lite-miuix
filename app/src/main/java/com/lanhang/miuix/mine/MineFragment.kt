@@ -218,8 +218,31 @@ class MineFragment : Fragment() {
                     },
                     onMaterial = { showMaterialDialog() },
                     onLanguage = { showLanguageDialog() },
+                    // 第 132 轮：预测性返回与外观就地二级菜单
+                    // 第 163 轮：设置页搜索态关掉页面栈的预测性返回动画，交给 BackHandler 先清空关键词
+                    onBack = if (stack.size > 1 && !MineSettingsSearchNav.searching.value) {{ goBack() }} else null,
+                    onThemeMode = { mode ->
+                        if (mode != Session.themeMode) {
+                            Session.themeMode = mode
+                            applyTheme(mode)
+                            render()
+                        }
+                    },
+                    onMaterialLevel = { level ->
+                        com.lanhang.miuix.ui.miuix.NexioStyle.apply(level)
+                        render()
+                    },
+                    onLanguageMode = { mode ->
+                        if (mode != Session.language) {
+                            Session.language = mode
+                            AppLanguage.apply(mode)
+                            context?.applicationContext?.let { ScheduleWidgetUpdater.updateAll(it) }
+                            requireActivity().recreate()
+                        }
+                    },
                     onExport = { showExportSchedule() },
                     onDiagnostics = { showDiagnostics() },
+                    onOpenUpdateLog = { open(MinePage.UPDATE_LOG) },
                     onDebugSchedule = { (activity as? com.lanhang.miuix.ui.MainActivity)?.debugSchedule() },
                     onLogout = { confirmLogout() },
                     onRefreshIdCard = { refreshIdCard() },
@@ -433,6 +456,8 @@ class MineFragment : Fragment() {
 
     /** 退一层（物理返回键与顶栏返回箭头共用） */
     private fun goBack() {
+        // 第 163 轮：设置页搜索态触发返回时先清空关键词、留在设置页，不退回上一级
+        if (MineSettingsSearchNav.backOnce?.invoke() == true) return
         // 他人主页是「栈中栈」：A → B → …，先按主页栈退一层，退到没人了才退页面
         if (stack.last().page == MinePage.PROFILE_OTHER && profileStack.size > 1) {
             profileStack.pop()

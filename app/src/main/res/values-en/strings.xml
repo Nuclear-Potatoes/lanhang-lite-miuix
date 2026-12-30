@@ -86,6 +86,10 @@
     <string name="settings_language_system">System default</string>
     <string name="settings_language_zh">简体中文</string>
     <string name="settings_language_en">English</string>
+    <string name="settings_predictive_back">Predictive back animation</string>
+    <string name="settings_predictive_back_on">On</string>
+    <string name="settings_predictive_back_off">Off</string>
+    <string name="settings_predictive_back_summary">Preview page exit while swiping back (Android 14+)</string>
     <string name="settings_week_empty">Week %1$d has no data</string>
     <string name="settings_diagnostics_subject">Lanhang Lite diagnostics</string>
     <string name="settings_diagnostics_chooser">Share diagnostics</string>
@@ -779,6 +783,8 @@
     <string name="settings_check_update_latest_message">You\'re on the latest version (%1$s).</string>
     <string name="settings_check_update_failed">Check failed</string>
     <string name="settings_check_update_failed_message">Check failed: %1$s</string>
+    <string name="settings_check_update_demo">Demo build does not connect to external update services</string>
+    <string name="settings_update_log_title">Release notes</string>
     <string name="settings_update_downloading">Downloading update package…</string>
     <string name="settings_update_download_failed">Download failed: %1$s</string>
 

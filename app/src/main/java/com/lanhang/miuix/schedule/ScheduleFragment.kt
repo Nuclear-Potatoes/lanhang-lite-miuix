@@ -28,6 +28,7 @@ import com.lanhang.miuix.ui.miuix.MiuixDialogSpec
 import com.lanhang.miuix.ui.miuix.showMiuixPicker
 import com.lanhang.miuix.ui.shell.ShellScroll
 import com.lanhang.miuix.ui.shell.ShellState
+import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -107,6 +108,7 @@ class ScheduleFragment : Fragment() {
         // 否则下次 show() 会以为「已经开着」直接 return，点了加号没反应。
         // 传 animated = false：这时视图正在被拆，不该再播退场动画。
         hideManualCourseEditor(animated = false)
+        hideCourseDetailOverlay(animated = false)
         super.onDestroyView()
     }
 
@@ -283,6 +285,25 @@ class ScheduleFragment : Fragment() {
     /** 退出动画进行中：期间不允许再打开（否则两个覆盖层会叠在一起） */
     private var manualCourseClosing = false
 
+    // 第 146 轮：课程详情按 Nexio §3.4 单一时钟驱动，卡片形变 / 背景模糊 / 压暗同拍
+    private var courseDetailOverlay: android.view.View? = null
+    private var courseDetailScrim: android.view.View? = null
+    /** 单一形变进度（0=源课程块，1=详情卡）；只在绘制期读，零重组 */
+    private var courseDetailProgress: androidx.compose.runtime.MutableState<Float>? = null
+    /** 绘制期读取的收起标志：收起走首末零导数曲线，与展开曲线分离 */
+    private var courseDetailClosingState: androidx.compose.runtime.MutableState<Boolean>? = null
+    /** 收起起点快照：打断展开时从当前形变续播、零跳变 */
+    private var courseDetailCloseBase: androidx.compose.runtime.MutableState<CourseDetailCloseBase>? = null
+    /** 展开瞬间量到的合法源矩形，收起时若 anchor 已重建则用它与原位置交接 */
+    private var courseDetailOpenSrcRect: androidx.compose.ui.geometry.Rect? = null
+    private var courseDetailBackdropAnim: android.animation.ValueAnimator? = null
+    private var courseDetailAnchor: View? = null
+    /** 文档 §3.4 liveSourceAnchor：收起前用实时 anchor 矩形回查落点，避免滚动后收错位置 */
+    private var courseDetailSrcRect: androidx.compose.runtime.MutableState<androidx.compose.ui.geometry.Rect>? = null
+    private var courseDetailBlurView: android.view.View? = null
+    private var courseDetailAnim: android.animation.ValueAnimator? = null
+    private var courseDetailClosing = false
+
     /**
      * 添加页打开时接管返回键。否则按返回会直接退到桌面 ——
      * 覆盖层是加在同一个 Fragment 上的普通 View，系统返回栈根本不知道它存在。
@@ -342,18 +363,35 @@ class ScheduleFragment : Fragment() {
             // 用户第 4 条（2026-10-31）：「编辑课程应视为添加课程的二级页面，返回时不应回到课表主页
             // 而应回到添加课程页」。覆盖层内部的层级只有 Compose 知道，先问它一句。
             if (com.lanhang.miuix.schedule.ManualCourseNav.onBack?.invoke() == true) return
+            if (hideCourseDetailOverlay()) return
             hideManualCourseEditor()
         }
     }
 
     private fun showManualCourseEditor() {
         if (manualCourseOverlay != null || manualCourseClosing) return
-        val host = view as? android.view.ViewGroup ?: return
+        // 第 131 轮：挂到 Activity 内容根，覆盖层连同全局底栏一起盖住，不再被底栏压在表单上
+        val host = requireActivity().findViewById<android.view.ViewGroup>(android.R.id.content)
+            ?: (view as? android.view.ViewGroup) ?: return
         val overlay = androidx.compose.ui.platform.ComposeView(requireContext())
         overlay.setViewCompositionStrategy(
             androidx.compose.ui.platform.ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed
         )
+        // 第 164 轮：在挂压暗层与覆盖层之前抓一张背后课表的真实画面，
+        // 作为 CanvasBackdrop 供添加课程页做与二级菜单同款真液态玻璃（vibrancy + 低模糊 + lens 折射）。
+        val backdropImage = captureSnapshot(host)?.asImageBitmap()
         overlay.setContent {
+            val backdrop = if (backdropImage != null) {
+                com.kyant.backdrop.backdrops.rememberCanvasBackdrop {
+                    drawImage(
+                        image = backdropImage,
+                        dstSize = androidx.compose.ui.unit.IntSize(
+                            size.width.toInt().coerceAtLeast(1),
+                            size.height.toInt().coerceAtLeast(1),
+                        ),
+                    )
+                }
+            } else null
             com.lanhang.miuix.ui.miuix.LanhangMiuixTheme(
                 darkTheme = com.lanhang.miuix.ui.miuix.ThemeState.isDark
             ) {
@@ -365,6 +403,7 @@ class ScheduleFragment : Fragment() {
                         courseColorMap.clear()
                         renderAll()
                     },
+                    backdrop = backdrop,
                 )
             }
         }
@@ -389,10 +428,13 @@ class ScheduleFragment : Fragment() {
         )
         manualCourseOverlay = overlay
         manualCourseScrim = scrim
+        com.lanhang.miuix.schedule.ManualCourseNav.closing.value = false
         manualCourseBack.isEnabled = true
         // 进场：与二级页（ui/miuix/NavPush.kt 的 NavMotion）完全同一套几何/时长/曲线 ——
         // 覆盖层从右侧整幅滑入，下面的课表向左让出 24% 屏宽并压暗 18%。
         // 用户 2026-10-30：「课程添加页面进入与退出页面缺失动画，参考进入二级菜单的动画」。
+        // 第 163/164 轮：背景只 0.20 压暗，不再对课表做 RenderEffect 模糊；
+        // 弹层本体的液态玻璃改由 CanvasBackdrop + kyant backdrop（低模糊 + lens 折射）实现。
         animateManualCourseOverlay(host, overlay, scrim, enter = true)
     }
 
@@ -406,10 +448,13 @@ class ScheduleFragment : Fragment() {
             manualCourseScrim = null
             manualCourseOverlay = null
             if (::swipeRefresh.isInitialized) swipeRefresh.translationX = 0f
+            jumpToSavedEventDate()
             return
         }
         // 退出：整段动画跑完再摘引用，期间不允许重复打开（manualCourseClosing 挡住 show）
         manualCourseClosing = true
+        // 第 162 轮：通知页内卡片开始渐隐（Nexio CardReveal EXIT 200ms），与下滑同步
+        com.lanhang.miuix.schedule.ManualCourseNav.closing.value = true
         val scrim = manualCourseScrim
         animateManualCourseOverlay(host, overlay, scrim, enter = false) {
             (overlay.parent as? android.view.ViewGroup)?.removeView(overlay)
@@ -417,14 +462,26 @@ class ScheduleFragment : Fragment() {
             if (manualCourseOverlay === overlay) manualCourseOverlay = null
             if (manualCourseScrim === scrim) manualCourseScrim = null
             manualCourseClosing = false
+            jumpToSavedEventDate()
         }
     }
 
+    /** 第 165 轮：保存日程后自动跳到该日程所在教学周，让用户立刻能看到刚保存的内容 */
+    private fun jumpToSavedEventDate() {
+        val target = com.lanhang.miuix.schedule.ScheduleEventNav.jumpToDate ?: return
+        com.lanhang.miuix.schedule.ScheduleEventNav.jumpToDate = null
+        val monday = termMonday ?: return
+        val week = java.time.temporal.ChronoUnit.WEEKS
+            .between(monday, target.with(java.time.DayOfWeek.MONDAY)).toInt() + 1
+        if (week in startWeek..maxWeek) switchWeek(week)
+    }
+
     /**
-     * 覆盖层进出场动画（与 `NavMotion` 同一套参数：300ms / FastOutSlowIn / 父页 -24% + 压暗 18%）。
-     *
-     * 用 `ValueAnimator` 而不是 `ObjectAnimator`：这里要**同一个 p 同时驱动三个属性**
-     * （覆盖层位移、课表让位、压暗层透明度），三个各起一条动画必然不同拍。
+     * 第 130 轮：添加/编辑课程覆盖层改为「从底部升起的圆角卡片」。
+     * 第 162 轮：按 Nexio `BlurBottomSheet` 源码对齐动画参数 ——
+     * 进场 480ms `CubicBezierEasing(0.34, 1.12, 0.3, 1)`（带轻微过冲，不再用开局就冲完的 QuartOut），
+     * 退场 320ms `CubicBezierEasing(0.34, 1, 0.3, 1)`；背景压暗取 Nexio `dimBackground` 的 0.2，
+     * 与位移共用同一条进度（页内卡片另由 CardReveal 渐显/渐隐，见 ManualCourseScreen）。
      */
     private fun animateManualCourseOverlay(
         host: android.view.ViewGroup,
@@ -433,25 +490,25 @@ class ScheduleFragment : Fragment() {
         enter: Boolean,
         onEnd: (() -> Unit)? = null,
     ) {
-        val w = host.width.coerceAtLeast(1).toFloat()
-        val content: android.view.View? = if (::swipeRefresh.isInitialized) swipeRefresh else null
+        val h = host.height.coerceAtLeast(1).toFloat()
+        val enterEase = android.view.animation.PathInterpolator(0.34f, 1.12f, 0.3f, 1f)
+        val exitEase = android.view.animation.PathInterpolator(0.34f, 1f, 0.3f, 1f)
         val anim = android.animation.ValueAnimator.ofFloat(0f, 1f)
-        anim.duration = 300L
-        // FastOutSlowIn 的近似贝塞尔（cubic-bezier(0.4, 0.0, 0.2, 1.0)）
-        anim.interpolator = android.view.animation.PathInterpolator(0.4f, 0f, 0.2f, 1f)
+        anim.duration = if (enter) 480L else 320L
+        anim.interpolator = if (enter) enterEase else exitEase
         anim.addUpdateListener { a ->
             val raw = a.animatedValue as Float
-            val p = if (enter) raw else 1f - raw
-            overlay.translationX = (1f - p) * w
-            content?.translationX = -0.24f * p * w
-            scrim?.alpha = 0.18f * p
+            val e = if (enter) raw else 1f - raw
+            overlay.translationY = (1f - e) * h
+            scrim?.alpha = 0.20f * e
         }
         anim.addListener(object : android.animation.AnimatorListenerAdapter() {
             override fun onAnimationEnd(animation: android.animation.Animator) {
                 if (enter) {
-                    // 落位后把位移清成 0，避免后续布局/测量沿用旧 translation
-                    overlay.translationX = 0f
-                    content?.translationX = -0.24f * w
+                    overlay.translationY = 0f
+                    scrim?.alpha = 0.20f
+                } else {
+                    if (::swipeRefresh.isInitialized) swipeRefresh.translationX = 0f
                 }
                 onEnd?.invoke()
             }
@@ -1551,6 +1608,13 @@ class ScheduleFragment : Fragment() {
         weekMovers = listOf(dayStrip, daySections)
     }
 
+    /** 课程备注统一读取入口：手动课按 id、日程按 id、教务课按课名，三处共用同一份本机存储 */
+    private fun courseNoteOf(ci: CourseItem): String = when {
+        ci.eventId != null -> ScheduleEventStore.byId(ci.eventId!!)?.note.orEmpty()
+        ci.manualId != null -> ManualCourseStore.noteOf(ci.course.name.orEmpty(), ci.manualId)
+        else -> ManualCourseStore.noteOf(ci.course.name.orEmpty(), null)
+    }
+
     private fun addLessonRow(parent: LinearLayout, ci: CourseItem) {
         val view = LayoutInflater.from(parent.context).inflate(R.layout.item_lesson_row, parent, false)
         val color = courseColor(ci.course.name ?: "?")
@@ -1577,53 +1641,372 @@ class ScheduleFragment : Fragment() {
             setTextColor(textColor)
             alpha = 0.78f
         }
+        // 第 154 轮：备注加在课程信息之下，有备注就直接显示在课表行里
+        view.findViewById<TextView>(R.id.tvNote).apply {
+            val note = courseNoteOf(ci)
+            text = if (note.isBlank()) "" else "备注 · $note"
+            setTextColor(textColor)
+            alpha = 0.9f
+            visibility = if (note.isBlank()) View.GONE else View.VISIBLE
+        }
 
-        view.setOnClickListener { showCourseDetail(ci) }
+        view.setOnClickListener { showCourseDetailOverlay(ci, view, anchorRadiusDp = 12f) }
         parent.addView(view)
     }
 
-    /** 课程详情：Miuix 对话框（键值行版），标题用课程名，副标题给色块色相提示 */
-    private fun showCourseDetail(ci: CourseItem) {
+    /** 课表背景模糊（API 31+；低版本只压暗不模糊）；第 133 轮改为一次性开关，不再逐帧重建 */
+    private fun blurSchedule(on: Boolean) {
+        if (android.os.Build.VERSION.SDK_INT < 31 || !::swipeRefresh.isInitialized) return
+        val px = if (on) 18f else 0f
+        // View 只有 setRenderEffect 没有 getter，Kotlin 属性语法不可用，必须直接调方法
+        swipeRefresh.setRenderEffect(
+            if (px > 0.5f) {
+                android.graphics.RenderEffect.createBlurEffect(px, px, android.graphics.Shader.TileMode.CLAMP)
+            } else {
+                null
+            }
+        )
+    }
+
+    /**
+     * 第 130 轮：课程详情「共享元素原地放大展开」浮层（取代原 Miuix 对话框）。
+     *
+     * 拿到被点课程块在 Fragment 根视图里的矩形，交给 [CourseDetailOverlay] 从该位置
+     * 插值到居中详情卡；同一条 ValueAnimator 同步驱动背景模糊 + 灰遮罩，保证不脱拍。
+     * 教务课不能改（下次同步会被覆盖），「编辑」仅对手动课显示。
+     */
+    /**
+     * 量取源课程块在 host 中的矩形；若切 Tab / renderGrid 重建期间 anchor 尚未排版或已脱离窗口，
+     * 返回 null，绝不让 (0,0,0,0) 左上角零矩形进入形变（第 151 轮彻查）。
+     */
+    private fun courseDetailAnchorRect(
+        anchor: View,
+        host: View,
+    ): androidx.compose.ui.geometry.Rect? {
+        if (!anchor.isAttachedToWindow || anchor.width <= 0 || anchor.height <= 0) return null
+        val hostLoc = IntArray(2).also { host.getLocationInWindow(it) }
+        val loc = IntArray(2).also { anchor.getLocationInWindow(it) }
+        val left = (loc[0] - hostLoc[0]).toFloat()
+        val top = (loc[1] - hostLoc[1]).toFloat()
+        val right = left + anchor.width
+        val bottom = top + anchor.height
+        if (left < -host.width * 0.1f || top < -host.height * 0.1f ||
+            right > host.width * 1.1f || bottom > host.height * 1.1f) return null
+        return androidx.compose.ui.geometry.Rect(left, top, right, bottom)
+    }
+
+    private fun showCourseDetailOverlay(
+        ci: CourseItem,
+        anchor: View,
+        anchorRadiusDp: Float = 14f,
+        retry: Boolean = true,
+    ) {
+        if (courseDetailOverlay != null || courseDetailClosing || manualCourseOverlay != null) return
+        val host = requireActivity().findViewById<android.view.ViewGroup>(android.R.id.content)
+            ?: (view as? android.view.ViewGroup) ?: return
+        // 与 overlay 的 containerSize 同为 px，不能除以 density（否则起点被算到右上角）
+        val src = courseDetailAnchorRect(anchor, host)
+        if (src == null) {
+            if (retry) {
+                anchor.postDelayed({ showCourseDetailOverlay(ci, anchor, anchorRadiusDp, retry = false) }, 32L)
+            }
+            return
+        }
+        val name = ci.course.name.orEmpty()
+        val color = courseColor(name)
+        val fill = androidx.compose.ui.graphics.Color(style.courseFill(color))
+        val tint = androidx.compose.ui.graphics.Color(style.onCourseTint(color))
         val odd = when (ci.course.oddEven) {
             "1" -> getString(R.string.course_odd_suffix)
             "2" -> getString(R.string.course_even_suffix)
             else -> ""
         }
-        val week = ci.course.weekRange?.takeIf { it.isNotBlank() }
-            ?.let { getString(R.string.course_week_value, it, odd) } ?: "—"
-        val period = if (ci.periodStart == ci.periodEnd) {
+        val weekText = ci.course.weekRange?.takeIf { it.isNotBlank() }
+            ?.let { getString(R.string.course_week_value, it, odd) } ?: ""
+        val periodText = if (ci.periodStart == ci.periodEnd) {
             getString(R.string.course_period_single, ci.periodStart)
         } else {
             getString(R.string.course_period_range, ci.periodStart, ci.periodEnd)
         }
-        // 2026-11-01 第五十七轮（用户第 2 条）：「点击用户自己手动添加的课程时，
-        // 对话框应多一个编辑按钮，点击后进入编辑课程页面，注意动画的连贯性」。
-        // 教务课不能改（下次同步就被覆盖），所以只有 manualId 非空时才出「编辑」。
-        // 按钮顺序：编辑在前（次要样式）、确定在后（主色）—— 与对话框的按钮样式规则一致；
-        // 点下去先 dismiss 再开覆盖层，靠 showManualCourseEditor 从右侧滑入接上。
-        val actions = buildList {
-            val mid = ci.manualId
-            if (mid != null) {
-                add(getString(R.string.common_edit) to {
-                    com.lanhang.miuix.schedule.ManualCourseNav.pendingEditId = mid
-                    showManualCourseEditor()
-                })
+        // 文档 §3.4 MorphIn：点按瞬间截取源卡（含课程名文字）作为形变前段承接，
+        // 避免整个放大/缩小过程只剩一块纯色矩形滑动
+        val sourceShot = captureAnchorBitmap(anchor)
+        // 先藏源卡再截模糊背景：否则模糊快照里会残留一张粉色源卡鬼影，
+        // 卡片放大离开后原地仍能看到模糊粉块（旧版「异常闪动」来源之一）。
+        // 浮层首帧在 srcRect 处以 sourceShot 精确还原源卡，视觉上完全无缝。
+        anchor.visibility = View.INVISIBLE
+        val progress = androidx.compose.runtime.mutableFloatStateOf(0f)
+        // 第 154 轮：备注必须由 Compose state 驱动才能即时回显；保存落到对应课程本机存储
+        val noteState = androidx.compose.runtime.mutableStateOf(courseNoteOf(ci))
+        val closingState = androidx.compose.runtime.mutableStateOf(false)
+        val closeBaseState = androidx.compose.runtime.mutableStateOf(CourseDetailCloseBase(1f, 1f, 1f))
+        val srcState = androidx.compose.runtime.mutableStateOf(src)
+        courseDetailProgress = progress
+        courseDetailClosingState = closingState
+        courseDetailCloseBase = closeBaseState
+        courseDetailSrcRect = srcState
+        courseDetailOpenSrcRect = src
+        courseDetailAnchor = anchor
+        // 截整个 host（Activity content 根），与 overlay 同坐标系；
+        // 作为独立 View 层常驻，杜绝 Compose 重组造成的快照丢失/重影叠加。
+        // alpha 从 0 起，与卡片形变共用同一时钟渐入，绝不整页一帧跳模糊。
+        val blurred = captureBlurredSchedule(host)
+        val blurView = if (blurred != null) {
+            android.widget.ImageView(requireContext()).apply {
+                scaleType = android.widget.ImageView.ScaleType.FIT_XY
+                setImageBitmap(blurred)
+                alpha = 0f
             }
-            add(getString(R.string.common_ok) to {})
+        } else null
+        val scrim = View(requireContext()).apply {
+            setBackgroundColor(android.graphics.Color.BLACK)
+            alpha = 0f
         }
-        showMiuixDialog(
-            requireContext(),
-            MiuixDialogSpec(
-                title = ci.course.name?.takeIf { it.isNotBlank() } ?: "—",
-                rows = listOf(
-                    getString(R.string.course_label_room) to (ci.course.room?.takeIf { it.isNotBlank() } ?: "—"),
-                    getString(R.string.course_label_teacher) to (ci.course.teacher?.takeIf { it.isNotBlank() } ?: "—"),
-                    getString(R.string.course_label_week) to week,
-                    getString(R.string.course_label_period) to period,
-                ),
-                actions = actions,
-            ),
+        courseDetailBlurView = blurView
+        courseDetailScrim = scrim
+
+        val overlay = androidx.compose.ui.platform.ComposeView(requireContext())
+        overlay.setViewCompositionStrategy(
+            androidx.compose.ui.platform.ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed
         )
+        overlay.setContent {
+            com.lanhang.miuix.ui.miuix.LanhangMiuixTheme(
+                darkTheme = com.lanhang.miuix.ui.miuix.ThemeState.isDark
+            ) {
+                CourseDetailOverlay(
+                    progress = progress,
+                    closing = closingState,
+                    closeBase = closeBaseState,
+                    srcRect = srcState.value,
+                    sourceShot = sourceShot,
+                    containerSize = androidx.compose.ui.unit.IntSize(host.width, host.height),
+                    fill = fill,
+                    tint = tint,
+                    title = name,
+                    weekText = weekText,
+                    periodText = periodText,
+                    location = ci.course.room.orEmpty(),
+                    teacher = ci.course.teacher.orEmpty(),
+                    canEdit = ci.manualId != null || ci.eventId != null,
+                    note = noteState.value,
+                    onNoteChange = { text ->
+                        noteState.value = text
+                        when {
+                            ci.eventId != null -> {
+                                ScheduleEventStore.byId(ci.eventId!!)?.let { e ->
+                                    ScheduleEventStore.upsert(e.copy(note = text))
+                                }
+                            }
+                            ci.manualId != null -> ManualCourseStore.setNote(name, ci.manualId, text)
+                            else -> ManualCourseStore.setNote(name, null, text)
+                        }
+                    },
+                    onEdit = {
+                        hideCourseDetailOverlay(animated = false)
+                        // 等当前触摸事件完全结束再升起编辑页，否则同一次 tap 的 UP
+                        // 会落到新页面的周次网格上造成误选（第 130 轮实机复现）
+                        view?.post {
+                            ManualCourseNav.pendingEditId = ci.manualId
+                            ManualCourseNav.pendingEventId = ci.eventId
+                            showManualCourseEditor()
+                        }
+                    },
+                    onAdd = {
+                        hideCourseDetailOverlay(animated = false)
+                        view?.post { showManualCourseEditor() }
+                    },
+                    onDismiss = { hideCourseDetailOverlay() },
+                    anchorRadiusDp = anchorRadiusDp,
+                )
+            }
+        }
+        val lp = android.view.ViewGroup.LayoutParams(
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+        )
+        blurView?.let { host.addView(it, lp) }
+        host.addView(scrim, lp)
+        host.addView(overlay, lp)
+        courseDetailOverlay = overlay
+        manualCourseBack.isEnabled = true
+        // 文档 §3.4 启动延迟：open() 前留两帧给测量 / 快照 / 首帧落定。
+        // 首帧只有源卡位图 + 清晰课表（progress=0, blur=0, scrim=0），
+        // 再从这一帧起跑单一时钟，杜绝点击瞬间整页闪一下。
+        host.post {
+            host.post {
+                if (courseDetailOverlay === overlay && !courseDetailClosing) {
+                    startCourseDetailClock(overlay, progress, toOpen = true)
+                }
+            }
+        }
+    }
+
+    /**
+     * 课程详情唯一时钟（文档 §3.4 ExpandClock）：
+     * 一条线性 ValueAnimator 同时驱动卡片形变、背景模糊快照、压暗遮罩与源卡恢复，
+     * 缓动在绘制期按 Nexio 曲线施加；打断时从当前进度续播，绝不跳帧。
+     */
+    private fun startCourseDetailClock(
+        overlay: android.view.View,
+        progress: androidx.compose.runtime.MutableState<Float>,
+        toOpen: Boolean,
+    ) {
+        courseDetailAnim?.cancel()
+        val from = progress.value
+        val target = if (toOpen) 1f else 0f
+        val span = kotlin.math.abs(target - from)
+        val motion = com.lanhang.miuix.ui.miuix.NexioMotion
+        // 第 156 轮：展开 340ms / 收起 230ms，与录屏实测 32 / 21 帧一致；打断时按剩余行程等比缩短
+        val baseMs = if (toOpen) motion.COURSE_MORPH_OPEN_MS else motion.COURSE_MORPH_CLOSE_MS
+        val duration = (baseMs * span).toLong().coerceAtLeast(60L)
+        val anim = android.animation.ValueAnimator.ofFloat(from, target)
+        anim.duration = duration
+        anim.interpolator = android.view.animation.Interpolator { it }
+        anim.addUpdateListener { a ->
+            val t = a.animatedValue as Float
+            progress.value = t
+            val base = courseDetailCloseBase?.value ?: CourseDetailCloseBase(1f, 1f, 1f)
+            // 背景模糊快照 / 压暗遮罩与卡片几何共用同一条 CubicOut 进度，
+            // 展开渐入、收起同步回正，杜绝「卡片还悬着、背景先亮了」的割裂感
+            val bg = courseDetailBackdropProgress(t, closing = !toOpen, base = base)
+            courseDetailBlurView?.alpha = bg
+            courseDetailScrim?.alpha = motion.COURSE_SCRIM_MAX * bg
+            if (!toOpen) {
+                // 仅在卡片几何落回源矩形 7% 以内才恢复源卡，与浮层同色交接
+                val p = courseDetailCardProgress(t, closing = true, base = base)
+                if (p <= COURSE_DETAIL_HANDOFF) {
+                    courseDetailAnchor?.visibility = View.VISIBLE
+                }
+            }
+        }
+        anim.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                if (courseDetailOverlay !== overlay) return
+                if (toOpen) {
+                    courseDetailBlurView?.alpha = 1f
+                    courseDetailScrim?.alpha = motion.COURSE_SCRIM_MAX
+                } else {
+                    cleanupCourseDetailOverlay(overlay)
+                }
+            }
+        })
+        courseDetailAnim = anim
+        anim.start()
+    }
+
+    /**
+     * 一次性截取课表并模糊成静态快照（0.5 降采样 + BlurMaskFilter）。
+     * 动画全程只改这张快照的 alpha，不再逐帧重建整屏 RenderEffect —— 帧率关键。
+     */
+    private fun captureBlurredSchedule(host: View): android.graphics.Bitmap? {
+        val w = host.width
+        val h = host.height
+        if (w <= 0 || h <= 0) return null
+        return runCatching {
+            val scale = 0.5f
+            val pad = 24
+            val ow = (w * scale).toInt().coerceAtLeast(1)
+            val oh = (h * scale).toInt().coerceAtLeast(1)
+            // 采样位图四周多留 pad 像素：BlurMaskFilter 在源边界外采样会得到透明，
+            // 直接按屏宽画会让四条边半透明、露出底层清晰课表并叠上黑遮罩，形成「异常压暗闪动」
+            val small = android.graphics.Bitmap.createBitmap(
+                ow + pad * 2, oh + pad * 2, android.graphics.Bitmap.Config.ARGB_8888
+            )
+            val c = android.graphics.Canvas(small)
+            c.translate(pad.toFloat(), pad.toFloat())
+            c.scale(scale, scale)
+            host.draw(c)
+            val out = android.graphics.Bitmap.createBitmap(ow, oh, android.graphics.Bitmap.Config.ARGB_8888)
+            val outCanvas = android.graphics.Canvas(out)
+            outCanvas.drawColor(
+                androidx.core.content.ContextCompat.getColor(requireContext(), R.color.page_bg)
+            )
+            val paint = android.graphics.Paint().apply {
+                maskFilter = android.graphics.BlurMaskFilter(12f, android.graphics.BlurMaskFilter.Blur.NORMAL)
+            }
+            outCanvas.drawBitmap(small, -pad.toFloat(), -pad.toFloat(), paint)
+            small.recycle()
+            out
+        }.getOrNull()
+    }
+
+    /** 截取被点课程块本身（含课程名），用于展开前段 / 收起末段的视觉承接 */
+    private fun captureAnchorBitmap(anchor: View): android.graphics.Bitmap? {
+        val w = anchor.width
+        val h = anchor.height
+        if (w <= 0 || h <= 0) return null
+        return runCatching {
+            // 3 倍超采样：源块放大到详情卡近 10 倍时，等效只放大约 3 倍，文字仍可读
+            val scale = 3f
+            val bmp = android.graphics.Bitmap.createBitmap(
+                (w * scale).toInt(), (h * scale).toInt(), android.graphics.Bitmap.Config.ARGB_8888,
+            )
+            val c = android.graphics.Canvas(bmp)
+            c.scale(scale, scale)
+            anchor.draw(c)
+            bmp
+        }.getOrNull()
+    }
+
+    /** 退出形变结束后摘除浮层并恢复背景 */
+    private fun cleanupCourseDetailOverlay(overlay: android.view.View) {
+        courseDetailAnim?.cancel()
+        courseDetailAnim = null
+        courseDetailBackdropAnim?.cancel()
+        courseDetailBackdropAnim = null
+        (overlay.parent as? android.view.ViewGroup)?.removeView(overlay)
+        courseDetailBlurView?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
+        courseDetailScrim?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
+        courseDetailBlurView = null
+        courseDetailScrim = null
+        if (courseDetailOverlay === overlay) courseDetailOverlay = null
+        courseDetailProgress = null
+        courseDetailClosingState = null
+        courseDetailCloseBase = null
+        courseDetailSrcRect = null
+        courseDetailOpenSrcRect = null
+        courseDetailClosing = false
+        courseDetailAnchor?.visibility = View.VISIBLE
+        courseDetailAnchor = null
+        if (::swipeRefresh.isInitialized) swipeRefresh.translationX = 0f
+        if (manualCourseOverlay == null) manualCourseBack.isEnabled = false
+        // 第 154 轮：备注保存后回到列表视图时立刻刷新课程行下方的备注
+        if (!showingGrid && ::daySections.isInitialized) view?.post { renderWeekView() }
+    }
+
+    /** 关闭课程详情浮层，返回是否真的关掉了（给返回键用）；收起走同一个时钟反向播放 */
+    private fun hideCourseDetailOverlay(animated: Boolean = true, onEnd: (() -> Unit)? = null): Boolean {
+        val overlay = courseDetailOverlay ?: return false
+        if (!animated) {
+            cleanupCourseDetailOverlay(overlay)
+            onEnd?.invoke()
+            return true
+        }
+        if (courseDetailClosing) return true
+        courseDetailClosing = true
+        val progress = courseDetailProgress
+        if (progress == null) {
+            cleanupCourseDetailOverlay(overlay)
+            onEnd?.invoke()
+        } else {
+            // 文档 §3.4 liveSourceAnchor：收起瞬间按实时 anchor 回查落点；
+            // 若切 Tab 导致 anchor 已重建/脱离窗口，回退到展开瞬间量到的合法源矩形，
+            // 绝不把 (0,0,0,0) 送进形变造成「从左上角退出」
+            val anchor = courseDetailAnchor
+            val srcState = courseDetailSrcRect
+            val host = requireActivity().findViewById<android.view.ViewGroup>(android.R.id.content)
+            val live = if (anchor != null && host != null) courseDetailAnchorRect(anchor, host) else null
+            if (srcState != null) {
+                srcState.value = live ?: courseDetailOpenSrcRect ?: srcState.value
+            }
+            val t0 = progress.value
+            courseDetailCloseBase?.value = CourseDetailCloseBase(
+                t0, courseDetailOpenProgressX(t0), courseDetailOpenProgressY(t0),
+            )
+            courseDetailClosingState?.value = true
+            startCourseDetailClock(overlay, progress, toOpen = false)
+        }
+        return true
     }
 
     // ==================== 网格视图 ====================
@@ -2130,9 +2513,27 @@ class ScheduleFragment : Fragment() {
                 }
                 blockInner.addView(nameView)
                 // 2026-11-03 第五十九轮补（用户：「置底居中展示教室名与教师名」）：
-                // 课名贴顶、地点+教师贴底，中间放一个 weight=1f 的空占位把两边顶开。
+                // 课名贴顶、地点+教师贴底，中间放 weight=1f 的空占位把两边顶开。
                 // 块高不够的极端情况由 render() 里的字号收敛兜住（先降字号再谈布局），
                 // 所以这里不会再出现「教师行被顶出块底」。
+                //
+                // 第 155 轮：备注就放在这段空白的**正中间**（用户截图圈出的位置：
+                // 课名之下、地点/教师之上），上下各一个等权占位把它夹在中央。
+                // 备注为空时 noteView 置 GONE，两个占位均分，块内几何与以前一模一样。
+                blockInner.addView(View(ctx), LinearLayout.LayoutParams(1, 0, 1f))
+                val noteView = TextView(ctx).apply {
+                    textSize = nameSize - ts(2f)
+                    alpha = 0.72f
+                    gravity = Gravity.CENTER
+                    includeFontPadding = false
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    // 块内只放一行摘要（详情里能看全文）：多行会把课名挤成省略号
+                    maxLines = 1
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                    )
+                }
+                blockInner.addView(noteView)
                 blockInner.addView(View(ctx), LinearLayout.LayoutParams(1, 0, 1f))
                 // 地点行：直接显示教室名（用户：「不要用at」）
                 val roomView = TextView(ctx).apply {
@@ -2178,6 +2579,9 @@ class ScheduleFragment : Fragment() {
                     val nameText = ci.course.name ?: ""
                     val room = ci.course.room ?: ""
                     val teacher = ci.course.teacher ?: ""
+                    // 第 155 轮：块内备注与「课程详情 / 课程列表」共用同一个取数口径，
+                    // 手工课、日程、按课名兜底三路都能对上；翻转叠加课时随 render() 一起换。
+                    val note = courseNoteOf(ci)
                     // 块的几何先算出来：下面的字号收敛要用到块高 h
                     val (top, h) = blockRect(ci)
                     val limit = (colW - dp(12)).toFloat()
@@ -2213,7 +2617,9 @@ class ScheduleFragment : Fragment() {
                             val roomH = if (room.isEmpty()) 0f else
                                 kotlin.math.ceil(textPx(room, sub) / limit).toInt().coerceIn(1, 2) * fontH(sub)
                             val teachH = if (teacher.isEmpty()) 0f else fontH(sub)
-                            val need = nameLines * fontH(fitNameSize) + roomH + teachH + padV
+                            // 备注只占一行小字，否则长备注会把课名/教师挤出块底
+                            val noteH = if (note.isEmpty()) 0f else fontH(sub)
+                            val need = nameLines * fontH(fitNameSize) + noteH + roomH + teachH + padV
                             if (need <= h) break
                             fitNameSize -= 0.5f
                         }
@@ -2225,8 +2631,15 @@ class ScheduleFragment : Fragment() {
                     nameView.textSize = fitNameSize
                     roomView.textSize = fitRoomSize
                     teacherView.textSize = fitRoomSize
+                    // 备注比地点/教师再小半档，单行摘要不抢课名的高度
+                    val fitNoteSize = (fitRoomSize - ts(0.5f)).coerceAtLeast(ts(6f))
+                    noteView.textSize = fitNoteSize
                     nameView.text = nameText
                     nameView.setTextColor(tint)
+                    // 第 155 轮：备注落在块内中段（课名下、地点上），空备注整行隐藏
+                    noteView.text = note
+                    noteView.setTextColor(tint)
+                    noteView.visibility = if (note.isEmpty()) View.GONE else View.VISIBLE
                     // 第五十九轮：参考截图的地点带「@」前缀，独立成行、弱化显示
                     roomView.text = room
                     roomView.setTextColor(tint)
@@ -2263,8 +2676,11 @@ class ScheduleFragment : Fragment() {
                     val roomBlockH = roomLines * fontH(fitRoomSize)
                     // 教师固定一行（maxLines = 1），同样要占掉一块高度
                     val teacherBlockH = if (teacher.isEmpty()) 0f else fontH(fitRoomSize)
+                    // 备注固定一行，按实际字号扣掉，课名可用高度才不会被高估
+                    val noteBlockH = if (note.isEmpty()) 0f else fontH(fitNoteSize)
                     // 上下内边距各 6dp（见 blockInner.setPadding）
-                    val nameAvailH = (h - dp(14) - roomBlockH - teacherBlockH).coerceAtLeast(lineH)
+                    val nameAvailH = (h - dp(14) - noteBlockH - roomBlockH - teacherBlockH)
+                        .coerceAtLeast(lineH)
                     val maxLinesByH = (nameAvailH / lineH).toInt().coerceIn(1, 8)
                     nameView.maxLines = maxLinesByH
                     // 2026-11-01 第五十八轮（用户第 1 条：「导致所有文字都挤在一个小范围里，
@@ -2293,7 +2709,7 @@ class ScheduleFragment : Fragment() {
                         override fun onDown(e: android.view.MotionEvent): Boolean = true
 
                         override fun onSingleTapConfirmed(e: android.view.MotionEvent): Boolean {
-                            showCourseDetail(dayBlocks[group[flipIdx]])
+                            showCourseDetailOverlay(dayBlocks[group[flipIdx]], block, anchorRadiusDp = 14f)
                             return true
                         }
 
@@ -2378,6 +2794,9 @@ class ScheduleFragment : Fragment() {
         // 自己加的课混进同一份列表：网格 / 列表视图 / 导出 / 桌面组件因此全部自动包含，
         // 不用在每一处再写一遍「还要不要看手动课」
         result.addAll(ManualCourseStore.forDay(dayIdx, week))
+        // 第 131 轮：日程按日期（含重复规则）混入同一份课表数据，自动参与网格 / 周视图渲染
+        val dayDate = termMonday?.plusWeeks((week - 1).toLong())?.plusDays(dayIdx.toLong())
+        if (dayDate != null) result.addAll(ScheduleEventStore.eventsOn(dayDate))
         return result.sortedBy { it.periodStart }
     }
 
