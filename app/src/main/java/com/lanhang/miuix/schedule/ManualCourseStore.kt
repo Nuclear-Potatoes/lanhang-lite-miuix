@@ -211,6 +211,9 @@ object ManualCourseStore {
         persist(list)
     }
 
+    /** 第 168 轮：删除全部手动课程（与「删除全部」按钮统一） */
+    fun clear() = persist(emptyList())
+
     /** 某天某周能上的手动课，已经转成 [CourseItem] */
     fun forDay(dayIndex: Int, week: Int): List<CourseItem> =
         load()

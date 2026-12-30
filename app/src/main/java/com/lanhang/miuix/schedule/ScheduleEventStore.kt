@@ -131,12 +131,21 @@ object ScheduleEventStore {
         val idx = list.indexOfFirst { it.id == event.id }
         if (idx >= 0) list[idx] = event else list.add(event)
         persist(list)
+        // 第 168 轮：增删改本地日程时同步到手机系统日历（无权限时静默跳过）
+        runCatching { CalendarSync.upsert(AppContext.instance, event) }
     }
 
     fun remove(id: String) {
         val list = load()
         list.removeAll { it.id == id }
         persist(list)
+        runCatching { CalendarSync.remove(AppContext.instance, id) }
+    }
+
+    /** 第 168 轮：删除全部日程（含系统日历同步删除） */
+    fun clear() {
+        persist(emptyList())
+        runCatching { CalendarSync.clearAll(AppContext.instance) }
     }
 
     /** 某天实际要显示的日程（包括重复展开），按开始时间排序 */

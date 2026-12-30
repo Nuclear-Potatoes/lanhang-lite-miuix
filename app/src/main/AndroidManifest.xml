@@ -26,6 +26,9 @@
     <!-- 2026-11-14 第七十五轮：赣青二课的扫码页（pages/scan/scan）用 html5-qrcode 自己开摄像头，
          WebView 的 onPermissionRequest 只有在应用本身持有 CAMERA 时才能 grant 成功 -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- 第 168 轮：添加日程同步到手机系统日历（CalendarContract） -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
 
     <application
         android:name=".App"

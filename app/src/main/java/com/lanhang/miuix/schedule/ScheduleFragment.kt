@@ -2436,15 +2436,28 @@ class ScheduleFragment : Fragment() {
         // 用户明确否掉：「课程叠加时，应在右下角显示一个与课程颜色对应的点，双击这节课程之后
         // 翻转这节课程，显示出与这节课程叠加的课程，而不是分两列展示课程」。
         //
-        // 新做法：先把当天课程按「时段连通」分组（[overlapGroups]），每一组只画**一个**块，
-        // 块占满整列；组里不止一门课时，右下角画一个**该课颜色**的小圆点作为「这里叠着课」的标记，
-        // 双击在组内的几门课之间循环翻转（文字 / 底色 / 圆点颜色一起换），单击仍然是看详情。
+        // 新做法：先按**真实绘制几何**（[blockRect] 的 top/height）把当天课程分成「纵向连通」组
+        // （[overlapGroups]），每一组只画**一个**块，块占满整列；组里不止一门课时，右下角画一个
+        // **该课颜色**的小圆点作为「这里叠着课」的标记，双击在组内的几门课之间循环翻转
+        // （文字 / 底色 / 圆点颜色 / 块的位置与高度一起换），单击仍然是看详情。
+        //
+        // 第 169 轮：以前用 `periodStart <= currentEnd`（节次编号）判重叠，带自定义时间的手工课
+        // 和日程走分钟轴定位，节次号与实际画面完全错位 —— 点画在不相干的卡上、真正压在一起的
+        // 两张卡却没有点。改成按像素区间判交叠后，节次课 / 自定义时间课 / 日程三种来源一视同仁。
         for (d0 in 0 until 7) {
-            val dayBlocks = dayCourses[d0]
-            for (group in overlapGroups(dayBlocks)) {
-                // 翻转记忆：同一周同一组刷新后仍停在用户翻到的那一门上
-                val groupKey = "$d0|" + group.joinToString("/") {
-                    "${dayBlocks[it].course.name}@${dayBlocks[it].periodStart}"
+            // 按实际顶边排序，保证组内顺序与画面从上到下一致
+            val dayBlocks = dayCourses[d0].sortedWith(
+                compareBy<CourseItem> { blockRect(it).first }.thenBy { it.periodStart }
+            )
+            val dayRects = dayBlocks.map { blockRect(it) }
+            for (group in overlapGroups(dayRects)) {
+                // 翻转记忆：同一周同一组刷新后仍停在用户翻到的那一门上。
+                // 用课程身份（手动课 id / 日程 id / 课名@节次）而不是组内序号做键，增删课程后不错位。
+                val groupKey = "$d0|" + group.sorted().joinToString("/") { idx ->
+                    val ci = dayBlocks[idx]
+                    ci.manualId?.let { "m:$it" }
+                        ?: ci.eventId?.let { "e:$it" }
+                        ?: "c:${ci.course.name}@${ci.periodStart}"
                 }
                 var flipIdx = (overlapFlip[groupKey] ?: 0).coerceIn(0, group.size - 1)
                 // 参考截图的观感：整块浅色胶囊 + 同色系深字，块内居中，不加色条
@@ -2875,31 +2888,34 @@ class ScheduleFragment : Fragment() {
     }
 
     /**
-     * 把一天里的课按「时段互相连通」分组（2026-10-30 用户第 2 条）。
+     * 把一天里的课按「实际绘制区间互相连通」分组（第 169 轮改为几何判据）。
      *
-     * 返回每组在 [blocks] 里的下标列表：时段有交叠的课进同一组（传递闭包），
+     * [rects] 是每门课在块区里的 `(top, height)`，与 [blockRect] 同源。
+     * 返回每组在 [rects] 里的下标列表：像素区间有交叠的课进同一组（传递闭包），
      * 不重叠的课各自成组（`size == 1`）。调用方每组只画一个块，
-     * 组内多门课时靠双击翻转 —— 不再横向劈成两栏。
+     * 组内多门课时右下角显示同色圆点、双击翻转 —— 不再横向劈成两栏。
      *
-     * [blocks] 必须已按 `periodStart` 升序（`getCoursesForDay` 保证）。
+     * 严格用 `top < currentBottom` 判交叠：刚好首尾相接的两块不算重叠。
      */
-    private fun overlapGroups(blocks: List<CourseItem>): List<List<Int>> {
-        if (blocks.isEmpty()) return emptyList()
-        val groups = mutableListOf<MutableList<Int>>()
-        var current = mutableListOf(0)
-        var currentEnd = blocks[0].periodEnd
-        for (i in 1 until blocks.size) {
-            val b = blocks[i]
-            if (b.periodStart <= currentEnd) {
+    private fun overlapGroups(rects: List<Pair<Int, Int>>): List<List<Int>> {
+        if (rects.isEmpty()) return emptyList()
+        val order = rects.indices.sortedWith(compareBy<Int> { rects[it].first }.thenBy { it })
+        val groups = mutableListOf<List<Int>>()
+        var current = mutableListOf(order[0])
+        var currentBottom = rects[order[0]].let { it.first + it.second }
+        for (k in 1 until order.size) {
+            val i = order[k]
+            val (top, h) = rects[i]
+            if (top < currentBottom) {
                 current.add(i)
-                if (b.periodEnd > currentEnd) currentEnd = b.periodEnd
+                currentBottom = maxOf(currentBottom, top + h)
             } else {
-                groups.add(current)
+                groups.add(current.sorted())
                 current = mutableListOf(i)
-                currentEnd = b.periodEnd
+                currentBottom = top + h
             }
         }
-        groups.add(current)
+        groups.add(current.sorted())
         return groups
     }
 

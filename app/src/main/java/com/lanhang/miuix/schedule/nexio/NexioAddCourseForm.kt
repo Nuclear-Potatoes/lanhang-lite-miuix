@@ -61,9 +61,12 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Checkbox
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.NumberPicker
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Delete
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.UUID
@@ -94,8 +97,13 @@ private class NexioCourseFormState(course: ManualCourse?) {
     var classroom by mutableStateOf(course?.room ?: "")
     var teacher by mutableStateOf(course?.teacher ?: "")
     var note by mutableStateOf(course?.note ?: "")
-    // Nexio 由调用方传 selectedDay；这里默认落在今天，避免一进页面周次区就被禁用
-    var dayOfWeek by mutableIntStateOf(course?.dayOfWeek ?: java.time.LocalDate.now().dayOfWeek.value)
+    // 第 168 轮修复：本表单沿用 Nexio `DayOfWeek` 口径 1..7（1=周一 … 7=周日），
+    // 而 ManualCourse.dayOfWeek 是课表下标 0..6（0=周一 … 6=周日）。
+    // 旧版直接把 1..7 写进 ManualCourse，导致周一课程被放到周二、周日课程越界不显示。
+    // 这里读入时 +1、保存时 -1，占用周次查询也统一按 0..6 传给 occupiedWeeksOf。
+    var dayOfWeek by mutableIntStateOf(
+        (course?.dayOfWeek ?: (java.time.LocalDate.now().dayOfWeek.value - 1)) + 1
+    )
     var startSection by mutableIntStateOf(course?.periodStart ?: 5)
     var endSection by mutableIntStateOf(course?.periodEnd ?: 5)
     var isCustomTime by mutableStateOf(course?.hasCustomTime == true)
@@ -447,9 +455,9 @@ private fun NexioWeekSettingCard(
     }
 }
 
-/** Nexio 删除按钮：50dp 高、红 #F44336、白/黑 4% 底 */
+/** Nexio 删除按钮：50dp 高、红 #F44336、白/黑 4% 底、带 Delete 图标 */
 @Composable
-private fun NexioDeleteCourseButton(isDark: Boolean, onClick: () -> Unit) {
+private fun NexioDeleteCourseButton(isDark: Boolean, label: String, onClick: () -> Unit) {
     Button(
         modifier = Modifier.fillMaxWidth().height(50.dp),
         onClick = onClick,
@@ -457,8 +465,15 @@ private fun NexioDeleteCourseButton(isDark: Boolean, onClick: () -> Unit) {
             color = if (isDark) Color.White.copy(alpha = 0.04f) else Color.Black.copy(alpha = 0.04f),
         ),
     ) {
+        Icon(
+            imageVector = MiuixIcons.Delete,
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+            tint = Color(0xFFF44336),
+        )
+        Spacer(Modifier.width(4.dp))
         Text(
-            "删除",
+            label,
             fontSize = 17.sp,
             fontWeight = FontWeight.Medium,
             color = Color(0xFFF44336),
@@ -482,7 +497,96 @@ private fun parseTimeMinute(time: String?): Int {
 private fun formatTime(hour: Int, minute: Int): String =
     hour.toString().padStart(2, '0') + ":" + minute.toString().padStart(2, '0')
 
-/** 计算某天某节次已被哪些周占用（编辑时排除自身） */
+/**
+ * 第 168 轮：代码级复刻 Nexio `AddCourseDialog.kt` 的 `TimeRangePickerGroup`。
+ * 四个滚轮均 3 行可见、60dp 行高、0 补零标签、wrapAround=true、title2 字型。
+ */
+@Composable
+private fun NexioTimeRangePickerGroup(
+    startHour: Int,
+    startMinute: Int,
+    endHour: Int,
+    endMinute: Int,
+    onStartHourChange: (Int) -> Unit,
+    onStartMinuteChange: (Int) -> Unit,
+    onEndHourChange: (Int) -> Unit,
+    onEndMinuteChange: (Int) -> Unit,
+) {
+    val scheme = MiuixTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        NumberPicker(
+            value = startHour,
+            onValueChange = onStartHourChange,
+            range = 0..23,
+            visibleItemCount = 3,
+            itemHeight = 60.dp,
+            label = { it.toString().padStart(2, '0') },
+            wrapAround = true,
+            textStyle = MiuixTheme.textStyles.title2,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = ":",
+            style = MiuixTheme.textStyles.paragraph,
+            fontWeight = FontWeight.Bold,
+            color = scheme.onSurface,
+            modifier = Modifier.offset(y = (-2).dp),
+        )
+        val sMinIdx = MINUTE_VALUES.indexOf(startMinute).coerceAtLeast(0)
+        NumberPicker(
+            value = sMinIdx,
+            onValueChange = { onStartMinuteChange(MINUTE_VALUES[it]) },
+            range = MINUTE_VALUES.indices,
+            visibleItemCount = 3,
+            itemHeight = 60.dp,
+            label = { MINUTE_VALUES[it].toString().padStart(2, '0') },
+            wrapAround = true,
+            textStyle = MiuixTheme.textStyles.title2,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = "-",
+            style = MiuixTheme.textStyles.title2,
+            color = scheme.onSurface,
+        )
+        NumberPicker(
+            value = endHour,
+            onValueChange = onEndHourChange,
+            range = 0..23,
+            visibleItemCount = 3,
+            itemHeight = 60.dp,
+            label = { it.toString().padStart(2, '0') },
+            wrapAround = true,
+            textStyle = MiuixTheme.textStyles.title2,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = ":",
+            style = MiuixTheme.textStyles.paragraph,
+            fontWeight = FontWeight.Bold,
+            color = scheme.onSurface,
+            modifier = Modifier.offset(y = (-2).dp),
+        )
+        val eMinIdx = MINUTE_VALUES.indexOf(endMinute).coerceAtLeast(0)
+        NumberPicker(
+            value = eMinIdx,
+            onValueChange = { onEndMinuteChange(MINUTE_VALUES[it]) },
+            range = MINUTE_VALUES.indices,
+            visibleItemCount = 3,
+            itemHeight = 60.dp,
+            label = { MINUTE_VALUES[it].toString().padStart(2, '0') },
+            wrapAround = true,
+            textStyle = MiuixTheme.textStyles.title2,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+/** 计算某天某节次已被哪些周占用（编辑时排除自身；day 为 0..6 课表下标） */
 private fun occupiedWeeksOf(
     day: Int,
     start: Int,
@@ -512,6 +616,7 @@ fun NexioAddCourseForm(
     onSaved: () -> Unit,
     onEdit: (ManualCourse) -> Unit,
     onDelete: (String) -> Unit,
+    onDeleteAll: () -> Unit,
     onFormState: (Boolean, () -> Unit) -> Unit,
 ) {
     val scheme = MiuixTheme.colorScheme
@@ -520,9 +625,36 @@ fun NexioAddCourseForm(
     val form = remember { NexioCourseFormState(initial) }
     var hint by remember { mutableStateOf<String?>(null) }
 
+    // 第 168 轮：与 Nexio AddCourseDialog 一致，弹窗暂存值提升到父级，
+    // 打开弹窗时由 onShowSectionDialog / onShowTimeDialog 用当前表单值重置。
+    var tempStartSection by remember { mutableIntStateOf(form.startSection) }
+    var tempEndSection by remember { mutableIntStateOf(form.endSection) }
+    var tempStartHour by remember { mutableIntStateOf(parseTimeHour(initial?.takeIf { it.hasCustomTime }?.let { fmtMinute(it.startMinute) })) }
+    var tempStartMinute by remember { mutableIntStateOf(parseTimeMinute(initial?.takeIf { it.hasCustomTime }?.let { fmtMinute(it.startMinute) })) }
+    var tempEndHour by remember { mutableIntStateOf(parseTimeHour(initial?.takeIf { it.hasCustomTime }?.let { fmtMinute(it.endMinute) })) }
+    var tempEndMinute by remember { mutableIntStateOf(parseTimeMinute(initial?.takeIf { it.hasCustomTime }?.let { fmtMinute(it.endMinute) })) }
+    var timeError by remember { mutableStateOf(false) }
+
+    // 勾选自定义时间时按当前节次作息表预填（Nexio LaunchedEffect(form.isCustomTime) 同款）
+    LaunchedEffect(form.isCustomTime) {
+        if (form.isCustomTime && form.customStartTime.isBlank() && form.customEndTime.isBlank()) {
+            val sectionStart = PeriodClock.start(form.startSection)?.toString()
+            val sectionEnd = PeriodClock.end(form.endSection)?.toString()
+            if (sectionStart != null && sectionEnd != null) {
+                form.customStartTime = sectionStart
+                form.customEndTime = sectionEnd
+                tempStartHour = parseTimeHour(sectionStart)
+                tempStartMinute = parseTimeMinute(sectionStart)
+                tempEndHour = parseTimeHour(sectionEnd)
+                tempEndMinute = parseTimeMinute(sectionEnd)
+            }
+        }
+    }
+
     var currentOccupiedWeeks by remember { mutableStateOf<Set<Int>>(emptySet()) }
     LaunchedEffect(form.dayOfWeek, form.startSection, form.endSection, form.id) {
-        val occupied = occupiedWeeksOf(form.dayOfWeek, form.startSection, form.endSection, form.id)
+        // 表单 1..7 → ManualCourse 0..6
+        val occupied = occupiedWeeksOf(form.dayOfWeek - 1, form.startSection, form.endSection, form.id)
         if (occupied != currentOccupiedWeeks) {
             form.selectedWeeks.removeAll(occupied)
             currentOccupiedWeeks = occupied
@@ -561,7 +693,7 @@ fun NexioAddCourseForm(
                 name = form.name.trim(),
                 teacher = form.teacher.trim(),
                 room = form.classroom.trim(),
-                dayOfWeek = form.dayOfWeek,
+                dayOfWeek = form.dayOfWeek - 1,
                 periodStart = minOf(form.startSection, form.endSection),
                 periodEnd = maxOf(form.startSection, form.endSection),
                 weeks = sorted,
@@ -578,35 +710,53 @@ fun NexioAddCourseForm(
     }
     androidx.compose.runtime.SideEffect { onFormState(canSave) { commit() } }
 
+    // 第 168 轮：代码级复刻 Nexio `OverlayDialog` 的两个滚轮弹窗，
+    // 暂存值在打开时按当前表单重置（与 Nexio onShowSectionDialog / onShowTimeDialog 一致）。
     val stableOnSection by rememberUpdatedState {
+        tempStartSection = form.startSection
+        tempEndSection = form.endSection
         showMiuixDialog(
             context,
             MiuixDialogSpec(
                 title = "选择上课节次",
                 content = { dismiss ->
-                    var tempStart by remember { mutableIntStateOf(form.startSection) }
-                    var tempEnd by remember { mutableIntStateOf(form.endSection) }
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("开始", fontSize = 13.sp, color = scheme.onSurfaceVariantActions,
-                                    modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+                                Text(
+                                    text = "开始",
+                                    style = MiuixTheme.textStyles.footnote1,
+                                    color = scheme.onSurfaceVariantActions,
+                                    modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
+                                )
+                                // 结束 >= 开始 的夹取在同一快照里同步完成（Nexio 同款）
                                 NumberPicker(
-                                    value = tempStart,
-                                    onValueChange = { tempStart = it; if (tempEnd < it) tempEnd = it },
+                                    value = tempStartSection,
+                                    onValueChange = {
+                                        tempStartSection = it
+                                        if (tempEndSection < it) tempEndSection = it
+                                    },
                                     range = 1..PeriodClock.count,
+                                    visibleItemCount = 3,
+                                    itemHeight = 50.dp,
                                 )
                             }
                             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("结束", fontSize = 13.sp, color = scheme.onSurfaceVariantActions,
-                                    modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+                                Text(
+                                    text = "结束",
+                                    style = MiuixTheme.textStyles.footnote1,
+                                    color = scheme.onSurfaceVariantActions,
+                                    modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
+                                )
                                 NumberPicker(
-                                    value = tempEnd,
-                                    onValueChange = { tempEnd = it },
+                                    value = tempEndSection,
+                                    onValueChange = { tempEndSection = it },
                                     range = 1..PeriodClock.count,
+                                    visibleItemCount = 3,
+                                    itemHeight = 50.dp,
                                 )
                             }
                         }
@@ -618,9 +768,9 @@ fun NexioAddCourseForm(
                             TextButton(
                                 text = "确定",
                                 onClick = {
-                                    if (tempStart <= tempEnd) {
-                                        form.startSection = tempStart
-                                        form.endSection = tempEnd
+                                    if (tempStartSection <= tempEndSection) {
+                                        form.startSection = tempStartSection
+                                        form.endSection = tempEndSection
                                     }
                                     dismiss()
                                 },
@@ -634,55 +784,54 @@ fun NexioAddCourseForm(
         )
     }
     val stableOnTime by rememberUpdatedState {
+        tempStartHour = parseTimeHour(form.customStartTime)
+        tempStartMinute = parseTimeMinute(form.customStartTime)
+        tempEndHour = parseTimeHour(form.customEndTime)
+        tempEndMinute = parseTimeMinute(form.customEndTime)
+        timeError = false
         showMiuixDialog(
             context,
             MiuixDialogSpec(
                 title = "选择上课时间",
                 content = { dismiss ->
-                    var sHour by remember { mutableIntStateOf(parseTimeHour(form.customStartTime)) }
-                    var sMinIdx by remember {
-                        mutableIntStateOf(MINUTE_VALUES.indexOf(parseTimeMinute(form.customStartTime)).coerceAtLeast(0))
-                    }
-                    var eHour by remember { mutableIntStateOf(parseTimeHour(form.customEndTime)) }
-                    var eMinIdx by remember {
-                        mutableIntStateOf(MINUTE_VALUES.indexOf(parseTimeMinute(form.customEndTime)).coerceAtLeast(0))
-                    }
-                    var timeError by remember { mutableStateOf(false) }
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                        ) {
-                            NumberPicker(sHour, { sHour = it; timeError = false }, Modifier.weight(1f), range = 0..23)
-                            Text(":", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = scheme.onSurface,
-                                modifier = Modifier.offset(y = (-2).dp))
-                            NumberPicker(sMinIdx, { sMinIdx = it; timeError = false }, Modifier.weight(1f),
-                                range = MINUTE_VALUES.indices)
-                            Text("-", fontSize = 20.sp, color = scheme.onSurface)
-                            NumberPicker(eHour, { eHour = it; timeError = false }, Modifier.weight(1f), range = 0..23)
-                            Text(":", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = scheme.onSurface,
-                                modifier = Modifier.offset(y = (-2).dp))
-                            NumberPicker(eMinIdx, { eMinIdx = it; timeError = false }, Modifier.weight(1f),
-                                range = MINUTE_VALUES.indices)
-                        }
+                        NexioTimeRangePickerGroup(
+                            startHour = tempStartHour,
+                            startMinute = tempStartMinute,
+                            endHour = tempEndHour,
+                            endMinute = tempEndMinute,
+                            onStartHourChange = { tempStartHour = it; timeError = false },
+                            onStartMinuteChange = { tempStartMinute = it; timeError = false },
+                            onEndHourChange = { tempEndHour = it; timeError = false },
+                            onEndMinuteChange = { tempEndMinute = it; timeError = false },
+                        )
                         if (timeError) {
-                            Text("开始与结束时间不能相同", fontSize = 13.sp, color = Color(0xFFF44336),
-                                modifier = Modifier.padding(top = 8.dp))
+                            Text(
+                                text = "开始与结束时间不能相同",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = Color(0xFFF44336),
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
                         }
                         Row(
                             Modifier.fillMaxWidth().padding(top = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            TextButton("取消", onClick = dismiss, modifier = Modifier.weight(1f))
+                            TextButton(
+                                text = "取消",
+                                onClick = { timeError = false; dismiss() },
+                                modifier = Modifier.weight(1f),
+                            )
                             TextButton(
                                 text = "确定",
                                 onClick = {
-                                    val start = sHour * 60 + MINUTE_VALUES[sMinIdx]
-                                    val end = eHour * 60 + MINUTE_VALUES[eMinIdx]
+                                    val start = tempStartHour * 60 + tempStartMinute
+                                    val end = tempEndHour * 60 + tempEndMinute
+                                    // 与 Nexio 一致：结束不晚于开始按跨午夜处理，仅起止完全相同才无效
                                     if (start != end) {
-                                        form.customStartTime = formatTime(sHour, MINUTE_VALUES[sMinIdx])
-                                        form.customEndTime = formatTime(eHour, MINUTE_VALUES[eMinIdx])
+                                        form.customStartTime = formatTime(tempStartHour, tempStartMinute)
+                                        form.customEndTime = formatTime(tempEndHour, tempEndMinute)
+                                        timeError = false
                                         dismiss()
                                     } else timeError = true
                                 },
@@ -695,17 +844,17 @@ fun NexioAddCourseForm(
             ),
         )
     }
-    val stableOnDelete by rememberUpdatedState {
-        if (initial == null) return@rememberUpdatedState
+    // 第 168 轮：两个入口（加号 / 课程卡片编辑）统一显示「删除全部」按钮
+    val stableOnDeleteAll by rememberUpdatedState {
         showMiuixDialog(
             context,
             MiuixDialogSpec(
-                title = "删除课程",
-                summary = "确定要删除课程「${initial.name}」吗？\n此操作不可撤销。",
+                title = "删除全部课程",
+                summary = "确定要删除全部手动添加的课程吗？\n此操作不可撤销。",
                 actions = listOf(
                     "取消" to {},
-                    "删除" to {
-                        onDelete(initial.id)
+                    "删除全部" to {
+                        onDeleteAll()
                         CourseColors.invalidate()
                     },
                 ),
@@ -798,8 +947,8 @@ fun NexioAddCourseForm(
                 }
             }
         }
-        if (initial != null) {
-            CardReveal(index = 5) { NexioDeleteCourseButton(isDark) { stableOnDelete() } }
+        CardReveal(index = 5) {
+            NexioDeleteCourseButton(isDark, "删除全部") { stableOnDeleteAll() }
         }
         Spacer(Modifier.height(65.dp))
     }

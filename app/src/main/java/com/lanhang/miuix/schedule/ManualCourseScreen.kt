@@ -39,6 +39,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -158,6 +159,23 @@ fun ManualCoursePage(
         canSave = ok
         commitAction = commit
     }
+    // 第 168 轮：两处入口统一「删除全部」——课程页清空手动课程，日程页清空日程（含系统日历）
+    val deleteAllCourses: () -> Unit = {
+        ManualCourseStore.clear()
+        CourseColors.invalidate()
+        onChanged()
+        listTick++
+        editing = null
+        onClose()
+    }
+    val deleteAllEvents: () -> Unit = {
+        ScheduleEventStore.clear()
+        CourseColors.invalidate()
+        onChanged()
+        listTick++
+        editingEvent = null
+        onClose()
+    }
 
     DisposableEffect(editing != null || editingEvent != null) {
         ManualCourseNav.onBack = {
@@ -226,9 +244,16 @@ fun ManualCoursePage(
             title = titleTarget,
             canSave = canSave,
             onClose = onClose,
-            onSave = { commitAction() },
+            // 第 168 轮：点击对号保存后自动收起整个弹窗
+            onSave = { commitAction(); onClose() },
         )
-        CourseEventTabs(selected = tab, onSelect = { tab = it })
+        // 第 168 轮：课程/日程切换代码级复刻 NexioSchedule LiquidBottomTabs
+        com.lanhang.miuix.schedule.nexio.NexioLiquidTabs(
+            tabs = listOf("课程", "日程"),
+            selectedTabIndex = { tab },
+            onTabSelected = { tab = it },
+            backdrop = backdrop,
+        )
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -292,6 +317,7 @@ fun ManualCoursePage(
                                     listTick++
                                     if (editing?.id == id) editing = null
                                 },
+                                onDeleteAll = deleteAllCourses,
                             )
                         }
                     }
@@ -316,6 +342,7 @@ fun ManualCoursePage(
                                     listTick++
                                     if (editingEvent?.id == id) editingEvent = null
                                 },
+                                onDeleteAll = deleteAllEvents,
                             )
                         }
                     }
@@ -338,6 +365,7 @@ fun ManualCoursePage(
                                 onChanged()
                                 listTick++
                             },
+                            onDeleteAll = deleteAllEvents,
                         )
                     }
                     else -> key(formKey) {
@@ -361,6 +389,7 @@ fun ManualCoursePage(
                                 listTick++
                                 if (editing?.id == id) editing = null
                             },
+                            onDeleteAll = deleteAllCourses,
                         )
                     }
                 }
@@ -376,59 +405,6 @@ private object AddTabMotion {
     val Easing = CubicBezierEasing(0.34f, 1f, 0.3f, 1f)
     fun <T> spec(): androidx.compose.animation.core.FiniteAnimationSpec<T> =
         tween<T>(320, easing = Easing)
-}
-
-/** 「课程 | 日程」分段控件：白色外胶囊 + 浅灰指示块平滑滑动 */
-@Composable
-private fun CourseEventTabs(selected: Int, onSelect: (Int) -> Unit) {
-    val scheme = MiuixTheme.colorScheme
-    // 第 165 轮：滑块与内容页共用 AddTabMotion（320ms / 同一缓动），切换不再各走各的
-    val indicator by animateFloatAsState(
-        targetValue = if (selected == 0) 0f else 1f,
-        animationSpec = AddTabMotion.spec(),
-        label = "courseEventTab",
-    )
-    // 第 163 轮：按 Nexio `SegmentedControl` 口径 —— 容器用 surfaceContainerHigh，
-    // 选中滑块用实色卡片 + G2 连续圆角 + 方向光边光，不再半透明透出底层。
-    val isDark = com.lanhang.miuix.ui.miuix.isDarkTheme()
-    val trackShape = remember { ContinuousRoundedRectangle(24.dp) }
-    val thumbShape = remember { ContinuousRoundedRectangle(20.dp) }
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-            .height(48.dp)
-            .clip(trackShape)
-            .background(scheme.surfaceContainerHigh),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(0.5f)
-                .fillMaxHeight()
-                .graphicsLayer { translationX = indicator * size.width }
-                .clip(thumbShape)
-                .background(com.lanhang.miuix.ui.miuix.NexioStyle.cardBg(isDark))
-                .g2EdgeLight(thumbShape, isDark, com.lanhang.miuix.ui.miuix.NexioStyle.edgeLightAlpha * 0.7f),
-        )
-        Row {
-            listOf("课程", "日程").forEachIndexed { i, label ->
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clickable(interactionSource = null, indication = null) { onSelect(i) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        style = MiuixTheme.textStyles.body2.copy(fontSize = 16.sp),
-                        fontWeight = if (selected == i) FontWeight.Medium else FontWeight.Normal,
-                        color = if (selected == i) scheme.onSurface else scheme.onSurfaceVariantSummary,
-                    )
-                }
-            }
-        }
-    }
 }
 
 private sealed interface EditorSheet {
@@ -448,6 +424,7 @@ private fun ManualCourseEditor(
     onSaved: () -> Unit,
     onEdit: (ManualCourse) -> Unit,
     onDelete: (String) -> Unit,
+    onDeleteAll: () -> Unit,
     onFormState: (Boolean, () -> Unit) -> Unit,
 ) {
     // 第 165 轮：代码级复刻 NexioSchedule AddCourseDialog.kt 的完整表单与弹窗
@@ -457,6 +434,7 @@ private fun ManualCourseEditor(
         onSaved = onSaved,
         onEdit = onEdit,
         onDelete = onDelete,
+        onDeleteAll = onDeleteAll,
         onFormState = onFormState,
     )
 }
@@ -487,6 +465,7 @@ private fun ScheduleEventEditor(
     onSaved: () -> Unit,
     onEdit: (ScheduleEvent) -> Unit,
     onDelete: (String) -> Unit,
+    onDeleteAll: () -> Unit,
     onFormState: (Boolean, () -> Unit) -> Unit,
 ) {
     val scheme = MiuixTheme.colorScheme
@@ -504,6 +483,7 @@ private fun ScheduleEventEditor(
     var repeat by remember { mutableStateOf(initial?.repeat ?: "none") }
     var reminder by remember { mutableStateOf(initial?.reminder ?: "none") }
     var sheet by remember { mutableStateOf<EditorSheet?>(null) }
+    var confirmDeleteAll by remember { mutableStateOf(false) }
     var hint by remember { mutableStateOf<String?>(null) }
     val canSave = name.isNotBlank()
     val weekdayNames = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
@@ -513,6 +493,21 @@ private fun ScheduleEventEditor(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (!granted) hint = "系统未授予通知权限，日程提醒不会弹出"
+    }
+    // 第 168 轮：日程同步到手机系统日历需要写日历权限
+    val calendarPermission = rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (!granted) hint = "系统未授予日历权限，日程不会同步到手机日历"
+    }
+    LaunchedEffect(Unit) {
+        if (android.os.Build.VERSION.SDK_INT >= 23 &&
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                ctx, android.Manifest.permission.WRITE_CALENDAR,
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            calendarPermission.launch(android.Manifest.permission.WRITE_CALENDAR)
+        }
     }
     fun askNotifyPermissionIfNeeded(value: String) {
         if (value == "none") return
@@ -659,20 +654,39 @@ private fun ScheduleEventEditor(
                     }
                 }
             }
-            if (initial != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(scheme.surfaceContainerHigh)
-                        .clickable { onDelete(initial.id) }
-                        .padding(vertical = 15.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("删除日程", style = MiuixTheme.textStyles.body1, color = Color(0xFFE5484D))
-                }
+            // 第 168 轮：与课程页统一，始终显示「删除全部」并清空全部日程（含系统日历）
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(
+                        if (com.lanhang.miuix.ui.miuix.isDarkTheme()) Color.White.copy(alpha = 0.04f)
+                        else Color.Black.copy(alpha = 0.04f),
+                    )
+                    .clickable { confirmDeleteAll = true },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("删除全部", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = Color(0xFFF44336))
             }
             Spacer(Modifier.height(24.dp))
+        }
+
+        if (confirmDeleteAll) {
+            LaunchedEffect(Unit) {
+                com.lanhang.miuix.ui.miuix.showMiuixDialog(
+                    ctx,
+                    com.lanhang.miuix.ui.miuix.MiuixDialogSpec(
+                        title = "删除全部日程",
+                        summary = "确定要删除全部日程吗？\n系统日历中对应的日程也会一并删除，此操作不可撤销。",
+                        actions = listOf(
+                            "取消" to {},
+                            "删除全部" to { onDeleteAll() },
+                        ),
+                    ),
+                )
+                confirmDeleteAll = false
+            }
         }
 
         DatePickerSheet(
@@ -716,19 +730,28 @@ private fun EditorTopBar(
     onSave: () -> Unit,
 ) {
     val scheme = MiuixTheme.colorScheme
-    val barBackdrop = com.lanhang.miuix.ui.miuix.LocalDialogBackdrop.current
+    val isDark = com.lanhang.miuix.ui.miuix.isDarkTheme()
+    val iconTint = if (isDark) Color.White.copy(alpha = 0.85f) else Color.Black.copy(alpha = 0.85f)
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // 第 165 轮：按 Nexio BlurBottomSheet 顶栏复刻 42dp 圆形液态玻璃按钮
-        com.lanhang.miuix.schedule.nexio.NexioLiquidTopBarButton(
-            onClick = onClose,
-            backdrop = barBackdrop,
-            icon = top.yukonga.miuix.kmp.icon.MiuixIcons.Normal.Close,
-            contentDescription = "关闭",
-            modifier = Modifier.padding(start = 18.dp),
-        )
+        // 第 168 轮：移除叉号/对号背后的白色圆形底，保留 42dp 点击热区与纯图标
+        Box(
+            modifier = Modifier
+                .padding(start = 12.dp)
+                .size(42.dp)
+                .clip(CircleShape)
+                .clickable(interactionSource = null, indication = null, onClick = onClose),
+            contentAlignment = Alignment.Center,
+        ) {
+            top.yukonga.miuix.kmp.basic.Icon(
+                imageVector = top.yukonga.miuix.kmp.icon.MiuixIcons.Normal.Close,
+                contentDescription = "关闭",
+                tint = iconTint,
+                modifier = Modifier.size(24.dp),
+            )
+        }
         // 第 165 轮：标题与滑块、内容页同步过渡，避免切换课程/日程时文字硬跳
         AnimatedContent(
             targetState = title,
@@ -750,14 +773,22 @@ private fun EditorTopBar(
                 textAlign = TextAlign.Center,
             )
         }
-        com.lanhang.miuix.schedule.nexio.NexioLiquidTopBarButton(
-            onClick = onSave,
-            backdrop = barBackdrop,
-            icon = top.yukonga.miuix.kmp.icon.MiuixIcons.Ok,
-            contentDescription = "确定",
-            enabled = canSave,
-            modifier = Modifier.padding(end = 18.dp),
-        )
+        Box(
+            modifier = Modifier
+                .padding(end = 12.dp)
+                .size(42.dp)
+                .clip(CircleShape)
+                .alpha(if (canSave) 1f else 0.38f)
+                .clickable(enabled = canSave, interactionSource = null, indication = null, onClick = onSave),
+            contentAlignment = Alignment.Center,
+        ) {
+            top.yukonga.miuix.kmp.basic.Icon(
+                imageVector = top.yukonga.miuix.kmp.icon.MiuixIcons.Ok,
+                contentDescription = "确定",
+                tint = iconTint,
+                modifier = Modifier.size(25.dp),
+            )
+        }
     }
 }
 

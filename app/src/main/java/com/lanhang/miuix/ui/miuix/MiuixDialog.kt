@@ -123,10 +123,9 @@ private fun DialogCardBody(spec: MiuixDialogSpec, dismiss: () -> Unit) {
     val scheme = MiuixTheme.colorScheme
     val screenHeightDp = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
     MiuixDialogCard {
-        // 自定义内容优先（其余字段留空时不占任何高度）
-        // ⚠️ 卡片外壳没有 padding：content 必须自己给上下左右留白，标题也要在 content 里自己画
-        //    （spec.title 排在 content **之后**，见下方 Column）。参见 RechargeQrDialog 的写法。
-        spec.content?.invoke(dismiss)
+        // 卡片外壳没有 padding：content 必须自己给上下左右留白。
+        // 第 168 轮：对齐 Nexio OverlayDialog 的排版顺序 —— 标题在上、内容在下；
+        // 原先 spec.content 排在 title 之前，导致节次/时间滚轮弹窗的标题压在滚轮上。
         Column(Modifier.fillMaxWidth()) {
             if (spec.title != null || spec.summary != null) {
                 Column(
@@ -167,6 +166,9 @@ private fun DialogCardBody(spec: MiuixDialogSpec, dismiss: () -> Unit) {
                     }
                 }
             }
+
+            // 自定义内容（与 Nexio OverlayDialog 一致：标题之后、操作按钮之前）
+            spec.content?.invoke(dismiss)
 
             if (spec.rows.isNotEmpty()) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)) {
