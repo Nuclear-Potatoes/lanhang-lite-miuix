@@ -1,5 +1,7 @@
 package com.lanhang.miuix.ui.shell
 
+import com.lanhang.miuix.ui.miuix.symbolIcon
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -56,13 +58,13 @@ import top.yukonga.miuix.kmp.basic.NavigationBarItem
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Community
-import top.yukonga.miuix.kmp.icon.extended.ContactsCircle
-import top.yukonga.miuix.kmp.icon.extended.Notes
-import top.yukonga.miuix.kmp.icon.extended.Settings
-import top.yukonga.miuix.kmp.icon.extended.Tasks
-import top.yukonga.miuix.kmp.icon.extended.Weeks
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.Community
+import top.yukonga.miuix.kmp.icon.symbol.ContactsCircle
+import top.yukonga.miuix.kmp.icon.symbol.Notes
+import top.yukonga.miuix.kmp.icon.symbol.Settings
+import top.yukonga.miuix.kmp.icon.symbol.Tasks
+import top.yukonga.miuix.kmp.icon.symbol.Weeks
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -284,7 +286,7 @@ private fun TopBar(
             if (spec.hasBack) {
                 IconButton(onClick = onBack) {
                     Icon(
-                        imageVector = MiuixIcons.Back,
+                        imageVector = symbolIcon(MiuixIcons.Symbol.Back),
                         contentDescription = stringResource(R.string.common_back),
                         tint = MiuixTheme.colorScheme.onBackground,
                     )
@@ -385,52 +387,83 @@ private fun TopBar(
 }
 
 /**
- * Miuix 底栏：`NavigationBar` + 四个 `NavigationBarItem`。
+ * 底栏外壳：按 [BottomBarStyleStore.style] 在两种形态之间切换。
  *
- * 图标取自 miuix-icons（Weeks / Notes / Community / Settings），
- * 选中态由 Miuix 自己处理（加粗 + 主题色 + 透明度动画）。
+ * - 贴边底栏（默认）：Miuix `NavigationBar` + 四个 `NavigationBarItem`，图标取自 miuix-icons
+ *   （Weeks / Tasks / Community / ContactsCircle），选中态由 Miuix 自己处理；
+ * - 悬浮底栏（第 186 轮新增）：一块浮在底部的胶囊，四个 Tab 全在这块胶囊里。
+ *
+ * 两种形态共用下面同一份 [bottomBarItems] 与 [rememberTabClick]，
+ * 所以切形态只换外壳，点击/双击行为完全一致。
  */
-/** 双击判定窗口：两次点击间隔小于这个值就算「双击」（Miuix 底栏没有自己的双击回调） */
-private const val DOUBLE_TAP_MS = 320L
-
 @Composable
 fun LanhangBottomBar(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     /** 双击某个 Tab：切到该页 + 把页面滚回顶部（由 MainActivity 派发） */
     onScrollTop: (Int) -> Unit = {},
+    /**
+     * 第 187 轮：内容区实时录制层。只有悬浮底栏的液态玻璃档会用它做真折射
+     * （见 `ContentBackdrop.kt`），贴边底栏是 Miuix `NavigationBar`，没有玻璃采样口，忽略即可。
+     */
+    backdrop: com.kyant.backdrop.Backdrop? = null,
 ) {
     val items = bottomBarItems()
-    // 自己记「上一次点的是哪个 Tab、什么时候点的」来合成双击：NavigationBarItem 只给单击
-    var lastTapIndex by remember { mutableIntStateOf(-1) }
-    var lastTapAt by remember { mutableLongStateOf(0L) }
-    NavigationBar(mode = NavigationBarDisplayMode.IconAndText) {
-        items.forEachIndexed { index, item ->
-            NavigationBarItem(
-                selected = selectedIndex == index,
-                onClick = {
-                    val now = android.os.SystemClock.uptimeMillis()
-                    val isDouble = index == lastTapIndex && now - lastTapAt <= DOUBLE_TAP_MS
-                    lastTapIndex = index
-                    // 双击后把时间清零，避免「第三下」被算成第二组双击
-                    lastTapAt = if (isDouble) 0L else now
-                    if (isDouble) onScrollTop(index) else onSelect(index)
-                },
-                icon = item.icon,
-                label = item.label,
-            )
+    val onTabClick = rememberTabClick(onSelect, onScrollTop)
+    when (BottomBarStyleStore.style) {
+        BottomBarStyle.Floating -> LanhangFloatingBottomBar(
+            selectedIndex = selectedIndex,
+            items = items,
+            onTabClick = onTabClick,
+            backdrop = backdrop,
+        )
+        else -> NavigationBar(mode = NavigationBarDisplayMode.IconAndText) {
+            items.forEachIndexed { index, item ->
+                NavigationBarItem(
+                    selected = selectedIndex == index,
+                    onClick = { onTabClick(index) },
+                    icon = item.icon,
+                    label = item.label,
+                )
+            }
         }
     }
 }
 
-private data class BottomBarItem(val icon: ImageVector, val label: String)
+/** 双击判定窗口：两次点击间隔小于这个值就算「双击」（Miuix 底栏没有自己的双击回调） */
+private const val DOUBLE_TAP_MS = 320L
+
+/**
+ * 合成单击 / 双击：底栏控件只给单击回调。
+ * 双击 = 切到该页 + 回到顶部（[onScrollTop]），单击 = 切页（[onSelect]）。
+ */
+@Composable
+internal fun rememberTabClick(
+    onSelect: (Int) -> Unit,
+    onScrollTop: (Int) -> Unit,
+): (Int) -> Unit {
+    var lastTapIndex by remember { mutableIntStateOf(-1) }
+    var lastTapAt by remember { mutableLongStateOf(0L) }
+    return remember(onSelect, onScrollTop) {
+        { index: Int ->
+            val now = android.os.SystemClock.uptimeMillis()
+            val isDouble = index == lastTapIndex && now - lastTapAt <= DOUBLE_TAP_MS
+            lastTapIndex = index
+            // 双击后把时间清零，避免「第三下」被算成第二组双击
+            lastTapAt = if (isDouble) 0L else now
+            if (isDouble) onScrollTop(index) else onSelect(index)
+        }
+    }
+}
+
+internal data class BottomBarItem(val icon: ImageVector, val label: String)
 
 @Composable
-private fun bottomBarItems(): List<BottomBarItem> = listOf(
-    BottomBarItem(MiuixIcons.Weeks, stringResource(R.string.tab_schedule)),
-    BottomBarItem(MiuixIcons.Tasks, stringResource(R.string.tab_work)),
-    BottomBarItem(MiuixIcons.Community, stringResource(R.string.tab_moments)),
-    BottomBarItem(MiuixIcons.ContactsCircle, stringResource(R.string.tab_mine)),
+internal fun bottomBarItems(): List<BottomBarItem> = listOf(
+    BottomBarItem(symbolIcon(MiuixIcons.Symbol.Weeks), stringResource(R.string.tab_schedule)),
+    BottomBarItem(symbolIcon(MiuixIcons.Symbol.Tasks), stringResource(R.string.tab_work)),
+    BottomBarItem(symbolIcon(MiuixIcons.Symbol.Community), stringResource(R.string.tab_moments)),
+    BottomBarItem(symbolIcon(MiuixIcons.Symbol.ContactsCircle), stringResource(R.string.tab_mine)),
 )
 
 /** 供 `RowScope` 内直接使用（预留：某些页面需要在导航栏里塞额外按钮）。 */

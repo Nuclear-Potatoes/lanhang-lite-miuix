@@ -92,7 +92,7 @@ internal fun EditorBottomSheet(
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer { alpha = p.value.coerceIn(0f, 1f) }
-            .background(Color.Black.copy(alpha = 0.20f))
+            .background(Color.Black.copy(alpha = 0.18f))
             .clickable(onClick = onDismiss),
     ) {
         Column(
@@ -110,7 +110,8 @@ internal fun EditorBottomSheet(
                     isDark = isDark,
                 )
                 .clickable(interactionSource = null, indication = null) {}
-                .padding(horizontal = 16.dp, vertical = 18.dp),
+                // 与 Nexio `DialogContentLayout` 的 insideMargin = 24dp 对齐，按钮不贴边
+                .padding(horizontal = 24.dp, vertical = 24.dp),
         ) {
             if (title != null || headerLeading != null || headerTrailing != null) {
                 Row(

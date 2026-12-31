@@ -67,6 +67,12 @@ class WorkFragment : Fragment() {
                 MiuiNavStack(
                     key = page,
                     depthOf = { (it as WorkRoute).depth },
+                    // 第 182 轮：「工作」的二级页原来只挂了普通 BackHandler，没有接
+                    // MiuiNavStack 的预测性返回 —— 手势划到一半不动、松手才「啪」一下换页。
+                    // 传 onBack 后，栈里有上一页时由栈接管返回手势（跟手回放转场 + 顶栏联动），
+                    // 到底（size == 1）传 null 交回系统退出应用；上面的 BackHandler 仍作为
+                    // 用户的预测性返回开关关闭时的兜底。
+                    onBack = if (stack.size > 1) ({ pop() }) else null,
                     // 2026-10-27 第十八轮：工作页原本没有铺底色，白卡片贴在白页面上，
                     // 卡片边界完全看不见，用户的感觉就是「内容贴着屏幕两侧、不好看」。
                     // 和「我的」一样用 page_bg（日间 #F7F7F7 / 夜间 #000000）铺底。

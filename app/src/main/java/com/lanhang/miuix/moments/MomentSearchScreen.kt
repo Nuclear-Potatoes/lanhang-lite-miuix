@@ -259,6 +259,16 @@ private fun SearchResultCard(
     onImage: (List<String>, List<String>, Int, Rect?) -> Unit,
 ) {
     val uid = item.feed.user_id
+    // 第 184 轮：搜索结果里的作者头像/姓名同样会自动补拉，避免显示成「用户」
+    LaunchedEffect(item) {
+        UserInfoCache.ensure(
+            buildList {
+                uid?.let(::add)
+                item.comments.forEach { c -> c.user_id?.let(::add) }
+                item.likes.forEach { l -> l.user_id?.let(::add) }
+            },
+        )
+    }
     val user = UserInfoCache.get(uid)
     val name = user?.name ?: stringResource(R.string.moments_anonymous)
     val text = item.content.text.orEmpty()

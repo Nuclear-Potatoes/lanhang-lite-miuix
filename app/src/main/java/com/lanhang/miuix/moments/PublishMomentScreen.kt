@@ -1,5 +1,7 @@
 package com.lanhang.miuix.moments
 
+import com.lanhang.miuix.ui.miuix.symbolIcon
+
 import android.net.Uri
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -61,8 +63,8 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Add
-import top.yukonga.miuix.kmp.icon.extended.Close
+import top.yukonga.miuix.kmp.icon.symbol.Add
+import top.yukonga.miuix.kmp.icon.symbol.Close
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 朋友圈式发表页最多 9 张图（与后端 `MomentsApi.publishFeed` 的 media 列表一致）。 */
@@ -381,7 +383,7 @@ private fun ImageTile(
         )
         if (!dragging) {
             Icon(
-                imageVector = MiuixIcons.Close,
+                imageVector = symbolIcon(MiuixIcons.Symbol.Close),
                 contentDescription = stringResource(R.string.moments_publish_remove_image),
                 tint = Color.White,
                 modifier = Modifier
@@ -411,7 +413,7 @@ private fun AddTile(onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            imageVector = MiuixIcons.Add,
+            imageVector = symbolIcon(MiuixIcons.Symbol.Add),
             contentDescription = stringResource(R.string.moments_publish_add_image),
             tint = scheme.onSurfaceVariantSummary,
             modifier = Modifier.size(26.dp),

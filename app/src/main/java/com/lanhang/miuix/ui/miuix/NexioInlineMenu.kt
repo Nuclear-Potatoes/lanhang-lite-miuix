@@ -1,6 +1,7 @@
 package com.lanhang.miuix.ui.miuix
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -100,6 +101,9 @@ fun NexioInlineMenu(
     val fraction = remember { Animatable(0f) }
     val originProgress = remember { Animatable(0f) }
     val settleBounce = remember { Animatable(1f) }
+    // 收起专用（第 196 轮）：模糊 0→1（160ms，先糊住）、淡出 1→0（180ms）；展开时复位
+    val exitBlur = remember { Animatable(0f) }
+    val exitFade = remember { Animatable(1f) }
     var hasOpened by remember { mutableStateOf(false) }
     var mounted by remember { mutableStateOf(visible) }
     if (visible) mounted = true
@@ -107,6 +111,8 @@ fun NexioInlineMenu(
     LaunchedEffect(visible) {
         if (visible) {
             hasOpened = true
+            exitBlur.snapTo(0f)
+            exitFade.snapTo(1f)
             launch {
                 fraction.animateTo(
                     1f,
@@ -127,23 +133,17 @@ fun NexioInlineMenu(
                 settleBounce.snapTo(0f)
                 mounted = false
             } else {
-                val exitEasing = CubicBezierEasing(0.0f, 0.0f, 0.0f, 1.0f)
-                launch {
-                    fraction.animateTo(
-                        0f,
-                        spring(dampingRatio = 0.85f, stiffness = 650f, visibilityThreshold = 0.0001f),
-                    )
-                }
-                launch {
-                    settleBounce.snapTo(1f)
-                    settleBounce.animateTo(
-                        0f,
-                        spring(dampingRatio = 0.52f, stiffness = 220f, visibilityThreshold = 0.0001f),
-                    )
-                }
-                originProgress.animateTo(0f, tween(340, easing = exitEasing))
-                fraction.snapTo(0f)
-                originProgress.snapTo(0f)
+                // 用户（第 196 轮）：「我只要你修改收缩动画，收缩动画和nexio也不一致」。
+                // 展开分支保持原样，只把**收起**对齐 Nexio `CardExpand` 的 exit：
+                //   shrinkVertically + `CardDefaults.SizeAnimation` = spring(0.9, 400)
+                //   + fadeOut 180ms + 模糊 0→12dp 160ms（先糊住、再收）
+                // 因此不再飞回触发点（originProgress 停在 1）、也不再越过终点回弹（settleBounce 停在 1）。
+                launch { exitBlur.animateTo(1f, tween(160, easing = FastOutSlowInEasing)) }
+                launch { exitFade.animateTo(0f, tween(180)) }
+                fraction.animateTo(
+                    0f,
+                    spring(dampingRatio = 0.9f, stiffness = 400f, visibilityThreshold = 0.0001f),
+                )
                 mounted = false
             }
         }
@@ -191,10 +191,12 @@ fun NexioInlineMenu(
     val height = (anchorH + (targetH - anchorH) * f).dp.coerceAtLeast(0.dp)
     // 内容随容器等比缩放（还原 Nexio「内容有缩放」的手感），同样保留过冲
     val contentScale = (width.value / panelW).coerceAtLeast(0f)
-    // 内容可见窗口：f<0.3 全隐、f>0.7 全显
-    val contentAlpha = ((f - 0.3f) / 0.4f).coerceIn(0f, 1f)
-    // 内容模糊：清晰(0)→模糊(中途)→清晰(1)
-    val contentBlur = 6.dp * (1f - abs(2f * f - 1f)).coerceIn(0f, 1f)
+    // 内容可见窗口：f<0.3 全隐、f>0.7 全显；收起时再叠加 180ms 淡出（Nexio CardExpand 的 fadeOut）
+    val baseAlpha = ((f - 0.3f) / 0.4f).coerceIn(0f, 1f)
+    val contentAlpha = if (baseAlpha < exitFade.value) baseAlpha else exitFade.value
+    // 内容模糊：清晰(0)→模糊(中途)→清晰(1)；收起时叠加 0→12dp（160ms，先糊住再收）
+    val contentBlur = 6.dp * (1f - abs(2f * f - 1f)).coerceIn(0f, 1f) +
+        12.dp * exitBlur.value.coerceIn(0f, 1f)
     // 材质可见度：f*5 → 0.2 饱和，出现早、消失晚
     val materialVisible = (f * 5f).coerceIn(0f, 1f)
     // 退出位移回弹：沿收回方向（右上）越过终点再弹回，进入为 0
@@ -234,6 +236,7 @@ fun NexioInlineMenu(
             .coerceAtMost((screenHeightPx - heightPx - margin).coerceAtLeast(margin))
             .coerceAtLeast(margin)
         // 锚点迁移：originProgress 比尺寸更快到 1，面板先从触发区原地起步，再移到面板位长大
+        // （收起时 originProgress 停在 1，所以不再飞回触发点 —— 与 Nexio 的原地收缩一致）
         val p = originProgress.value
         val x = lerp(anchorRect.left, targetRight - widthPx, p) + bouncePx
         val y = lerp(anchorRect.top, targetTop, p) - bouncePx

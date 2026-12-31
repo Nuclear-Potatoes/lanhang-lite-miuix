@@ -22,7 +22,8 @@ object InteractionFilter {
     fun feedsOf(raw: List<InteractionMessage>): List<MomentFeed> {
         val ids = raw.map { it.feedId }.filter { it.isNotEmpty() }.distinct()
         if (ids.isEmpty()) return emptyList()
-        return runCatching { MomentsApi.getFeeds(ids) }.getOrDefault(emptyList())
+        // 第 180 轮：整批都取不到（帖子全被删）时安静返回空表，不抛 rcq 业务错
+        return runCatching { MomentsApi.getFeeds(ids, tolerateAllBad = true) }.getOrDefault(emptyList())
     }
 
     /** 只保留我自己的帖子；[feeds] 为空表示「不知道帖子是谁的」，此时不做任何过滤 */

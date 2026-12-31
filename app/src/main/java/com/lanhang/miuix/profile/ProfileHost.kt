@@ -223,12 +223,14 @@ class ProfileStore(
         scope.launch {
             try {
                 val from = if (reset) null else slice.fromFeedId
-                val fetched = MomentFeedSource.load(uid, from, MomentsApi.PAGE_SIZE)
+                // 第 181 轮：到底与否由时间线给回多少 id 决定（坏 id 会被跳过，条数天然偏少）
+                val page = MomentFeedSource.loadPage(uid, from, MomentsApi.PAGE_SIZE)
+                val fetched = page.items
                 if (fetched.isNotEmpty()) {
                     slice.fromFeedId = fetched.last().feed.feed_id ?: slice.fromFeedId
                 }
                 slice.items = if (reset) fetched else slice.items + fetched
-                slice.ended = fetched.size < MomentsApi.PAGE_SIZE
+                slice.ended = !page.hasMore
                 slice.loadedOnce = true
             } catch (e: CancellationException) {
                 throw e
@@ -380,6 +382,9 @@ fun ProfileStackHost(
         key = uid,
         forward = stack.forward,
         pageBackground = MiuixTheme.colorScheme.background,
+        // 第 182 轮：个人主页 A → B → C 下钻也接预测性返回（原来只有普通返回，手势不跟手）。
+        // 只剩一层时传 null，交回宿主（工作圈 / 我的）去关掉整个主页。
+        onBack = if (stack.size > 1) ({ stack.pop() }) else null,
     ) { key: Any ->
         val pageUid = key as String
         val slice = store.slice(pageUid)

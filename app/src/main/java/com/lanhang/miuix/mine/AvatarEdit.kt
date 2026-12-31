@@ -36,6 +36,7 @@ import com.lanhang.miuix.session.Session
 import com.lanhang.miuix.settings.AvatarChanger
 import com.lanhang.miuix.settings.MyAvatarGuard
 import com.lanhang.miuix.ui.miuix.MiuixDialogCard
+import com.lanhang.miuix.ui.miuix.findHostActivity
 import com.lanhang.miuix.ui.miuix.showMiuixConfirm
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -140,7 +141,11 @@ fun AvatarEditHost(
     val preview = pendingPreview
     if (uri != null && preview != null) {
         Dialog(onDismissRequest = { pendingUri = null }) {
-            MiuixDialogCard {
+            // 第 179 轮：Dialog 里拿不到宿主 Activity（LocalView 是本对话框的 DecorView），
+            // 这里从 LocalContext 反查宿主的 decorView，交给卡片做三档材质的画面快照
+            MiuixDialogCard(
+                host = androidx.compose.ui.platform.LocalContext.current.findHostActivity(),
+            ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,

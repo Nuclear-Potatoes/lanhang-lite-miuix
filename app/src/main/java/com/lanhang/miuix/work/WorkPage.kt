@@ -48,6 +48,7 @@ import com.lanhang.miuix.ui.miuix.rememberStickyListState
 import com.lanhang.miuix.ui.miuix.markStickyListLanded
 import com.lanhang.miuix.ui.motion.pressable
 import com.lanhang.miuix.ui.miuix.stickyListLanded
+import com.lanhang.miuix.ui.shell.BottomBarInset
 import com.lanhang.miuix.ui.shell.ReportListScroll
 import com.lanhang.miuix.ui.shell.ScrollToTop
 import com.lanhang.miuix.ui.shell.animateScrollToTopSlow
@@ -306,7 +307,7 @@ fun WorkPage(
     }
     LazyColumn(
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(top = 4.dp, bottom = 30.dp),
+        contentPadding = PaddingValues(top = 4.dp, bottom = 30.dp + BottomBarInset.extra),
         state = listState,
     ) {
         // 顶部「常用功能」：一列一个（用户 2026-10-26 第五轮要求）。

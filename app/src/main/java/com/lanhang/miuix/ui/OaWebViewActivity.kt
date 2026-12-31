@@ -1,5 +1,7 @@
 package com.lanhang.miuix.ui
 
+import com.lanhang.miuix.ui.miuix.symbolIcon
+
 import android.annotation.SuppressLint
 import android.content.Context
 import android.app.Activity
@@ -65,7 +67,7 @@ import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
+import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -343,7 +345,7 @@ class OaWebViewActivity : AppCompatActivity() {
 // 网页内的历史回退交给系统返回手势（见下面的 OnBackPressedCallback → goBackOrFinish）。
 IconButton(onClick = { finishNow() }) {
                                 Icon(
-                                    imageVector = MiuixIcons.Back,
+                                    imageVector = symbolIcon(MiuixIcons.Symbol.Back),
                                     contentDescription = getString(R.string.common_back),
                                     tint = MiuixTheme.colorScheme.onBackground,
                                 )

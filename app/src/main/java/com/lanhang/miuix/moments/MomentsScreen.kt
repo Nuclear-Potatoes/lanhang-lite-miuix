@@ -1,5 +1,7 @@
 package com.lanhang.miuix.moments
 
+import com.lanhang.miuix.ui.miuix.symbolIcon
+
 import android.net.Uri
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -84,6 +86,7 @@ import com.lanhang.miuix.ui.miuix.showMiuixInput
 import com.lanhang.miuix.ui.miuix.showMiuixInfo
 import com.lanhang.miuix.ui.motion.Motion
 import com.lanhang.miuix.ui.motion.pressable
+import com.lanhang.miuix.ui.shell.BottomBarInset
 import com.lanhang.miuix.ui.shell.ReportListScroll
 import com.lanhang.miuix.session.Session
 import com.lanhang.miuix.ui.shell.ScrollToTop
@@ -103,8 +106,8 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Add
-import top.yukonga.miuix.kmp.icon.extended.Close
+import top.yukonga.miuix.kmp.icon.symbol.Add
+import top.yukonga.miuix.kmp.icon.symbol.Close
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -165,7 +168,6 @@ fun MomentsScreen(
 ) {
     var commentTarget by remember { mutableStateOf<Pair<MomentItem, String?>?>(null) }
     var commentText by remember { mutableStateOf("") }
-    var myCommentsTarget by remember { mutableStateOf<MomentItem?>(null) }
     var commentDeleteTarget by remember { mutableStateOf<Pair<MomentItem, CommentEntry>?>(null) }
     var deleteTarget by remember { mutableStateOf<MomentItem?>(null) }
     // 第 123 轮：轻点页面其它区域时把焦点从文本选区抢走，让 SelectionContainer 自动释放
@@ -227,7 +229,7 @@ fun MomentsScreen(
                     else -> LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(top = 6.dp, bottom = 96.dp),
+                        contentPadding = PaddingValues(top = 6.dp, bottom = 96.dp + BottomBarInset.extra),
                     ) {
                         if (header != null) {
                             item("header") { header() }
@@ -302,7 +304,6 @@ fun MomentsScreen(
                                 onLike = { onLike(item) },
                                 onComment = { commentTarget = item to null },
                                 onReply = { userId -> commentTarget = item to userId },
-                                onCommentsLongPress = { myCommentsTarget = item },
                                 onCommentDelete = { comment -> commentDeleteTarget = item to comment },
                                 onImage = onImage,
                                 onOpenProfile = onOpenProfile,
@@ -366,10 +367,12 @@ fun MomentsScreen(
                 onClick = onOpenPublish,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 20.dp, bottom = 24.dp),
+                    // 第 187 轮（用户：「工作圈的加号要上移，防止被底栏挡住」）：
+                    // 悬浮底栏会压住内容最下面一截，加号一起抬高这一截；贴边档 extra 为 0，位置不变。
+                    .padding(end = 20.dp, bottom = 24.dp + BottomBarInset.extra),
             ) {
                 Icon(
-                    imageVector = MiuixIcons.Add,
+                    imageVector = symbolIcon(MiuixIcons.Symbol.Add),
                     contentDescription = stringResource(R.string.moments_cd_publish),
                     tint = Color.White,
                     modifier = Modifier.padding(14.dp),
@@ -510,7 +513,6 @@ private fun MomentCard(
     onLike: () -> Unit,
     onComment: () -> Unit,
     onReply: (String) -> Unit,
-    onCommentsLongPress: () -> Unit,
     onOpenProfile: (String) -> Unit = {},
     onCommentDelete: (CommentEntry) -> Unit,
     onImage: (List<String>, List<String>, Int, android.graphics.Rect?) -> Unit,
@@ -523,6 +525,23 @@ private fun MomentCard(
     val comments = remember(item, revision) { item.comments.toList() }
     val likedByMe = remember(item, revision) { item.likedByMe }
     val isMine = remember(item) { item.feed.user_id == Session.userId }
+
+    // 第 184 轮：这一条里出现的所有人（作者 / 点赞 / 评论 / 被回复的人）只要还没资料，
+    // 就排进 UserInfoCache 的后台补拉队列 —— 修「头像和姓名有时候加载不出来，只显示为用户」。
+    // 以前只在加载那一页时 resolve 一次，那一次网络抖动就让这些人本次进入页面期间永远显示占位。
+    LaunchedEffect(item) {
+        UserInfoCache.ensure(
+            buildList {
+                item.feed.user_id?.let(::add)
+                item.likes.forEach { like -> like.user_id?.let(::add) }
+                item.comments.forEach { c ->
+                    c.user_id?.let(::add)
+                    // reply_to 有时是昵称，只有纯数字的才当 id 去查
+                    c.reply_to?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }?.let(::add)
+                }
+            },
+        )
+    }
 
     val user = UserInfoCache.get(item.feed.user_id)
     val name = user?.name ?: stringResource(R.string.moments_anonymous)
@@ -746,11 +765,13 @@ private fun MomentCard(
                             val replyTo = comment.reply_to?.takeIf { it.isNotEmpty() && it != uid }
                             // 2026-10-25 用户要求：评论区也要显示头像和姓名，姓名用主色蓝并
                             // 预留点击区域（后续个人主页做好后，点姓名/头像直接进个人主页）。
+                            // 第 185 轮：长按要「部分复制」，不是整段复制。
+                            // 所以行上只保留轻点「回复」，**不再拦长按** —— 长按手势落到下面正文的
+                            // SelectionContainer 上：出现选择手柄，拖出选区后点系统菜单的「复制」，
+                            // 选多少复制多少。184 轮那句 onLongClick 直接 setPrimaryClip(全文) 撤掉了。
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    // 2026-12-29：长按不再弹删除 —— 长按要留给正文选中复制，
-                                    // 删除只走「自己的评论」右侧那颗垃圾桶图标
                                     .clickable { if (!uid.isNullOrEmpty()) onReply(uid) },
                                 verticalAlignment = Alignment.Top,
                             ) {

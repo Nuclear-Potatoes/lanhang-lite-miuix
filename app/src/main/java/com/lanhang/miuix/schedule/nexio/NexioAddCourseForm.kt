@@ -1,5 +1,7 @@
 package com.lanhang.miuix.schedule.nexio
 
+import com.lanhang.miuix.ui.miuix.symbolIcon
+
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -50,6 +52,7 @@ import com.lanhang.miuix.schedule.MAX_WEEK
 import com.lanhang.miuix.schedule.PeriodClock
 import com.lanhang.miuix.schedule.compressWeeks
 import com.lanhang.miuix.ui.miuix.CardReveal
+import com.lanhang.miuix.ui.miuix.LocalDialogBackdrop
 import com.lanhang.miuix.ui.miuix.NexioStyle
 import com.lanhang.miuix.ui.miuix.g2.ContinuousRoundedRectangle
 import com.lanhang.miuix.ui.miuix.g2EdgeLight
@@ -66,7 +69,7 @@ import top.yukonga.miuix.kmp.basic.NumberPicker
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.UUID
@@ -455,9 +458,18 @@ private fun NexioWeekSettingCard(
     }
 }
 
-/** Nexio 删除按钮：50dp 高、红 #F44336、白/黑 4% 底、带 Delete 图标 */
+/**
+ * 第 179 轮：全站唯一的「删除全部」按钮。
+ *
+ * 用户：「添加日程底部的删除全部按钮和添加课程的删除全部按钮样式不统一」——
+ * 原来课程页用的是这个组件（图标 + 红字 + 50dp 高 + 4% 底），日程页是另写的一段
+ * 纯文字 + 20dp 圆角的 Box，两处各写一份必然漂移。现在抽成同一个 internal 组件，
+ * 日程页直接复用，样式由构造保证一致。
+ *
+ * 50dp 高、红 #F44336、白/黑 4% 底、带 Delete 图标（Nexio 口径）。
+ */
 @Composable
-private fun NexioDeleteCourseButton(isDark: Boolean, label: String, onClick: () -> Unit) {
+internal fun NexioDeleteAllButton(isDark: Boolean, label: String, onClick: () -> Unit) {
     Button(
         modifier = Modifier.fillMaxWidth().height(50.dp),
         onClick = onClick,
@@ -466,7 +478,7 @@ private fun NexioDeleteCourseButton(isDark: Boolean, label: String, onClick: () 
         ),
     ) {
         Icon(
-            imageVector = MiuixIcons.Delete,
+            imageVector = symbolIcon(MiuixIcons.Symbol.Delete),
             contentDescription = null,
             modifier = Modifier.size(20.dp),
             tint = Color(0xFFF44336),
@@ -622,6 +634,7 @@ fun NexioAddCourseForm(
     val scheme = MiuixTheme.colorScheme
     val isDark = isDarkTheme()
     val context = LocalContext.current
+    val hostBackdrop = LocalDialogBackdrop.current
     val form = remember { NexioCourseFormState(initial) }
     var hint by remember { mutableStateOf<String?>(null) }
 
@@ -719,6 +732,7 @@ fun NexioAddCourseForm(
             context,
             MiuixDialogSpec(
                 title = "选择上课节次",
+                backdrop = hostBackdrop,
                 content = { dismiss ->
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -793,6 +807,7 @@ fun NexioAddCourseForm(
             context,
             MiuixDialogSpec(
                 title = "选择上课时间",
+                backdrop = hostBackdrop,
                 content = { dismiss ->
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         NexioTimeRangePickerGroup(
@@ -851,6 +866,7 @@ fun NexioAddCourseForm(
             MiuixDialogSpec(
                 title = "删除全部课程",
                 summary = "确定要删除全部手动添加的课程吗？\n此操作不可撤销。",
+                backdrop = hostBackdrop,
                 actions = listOf(
                     "取消" to {},
                     "删除全部" to {
@@ -870,9 +886,12 @@ fun NexioAddCourseForm(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Spacer(Modifier.height(4.dp))
-        CardReveal(index = 0) { NexioBasicInfoCard(isDark, form) }
-        CardReveal(index = 1) { NexioWeekdayCard(isDark, form) }
-        CardReveal(index = 2) {
+        // 第 179 轮：整页卡片（含底部「删除全部」）统一跟随宿主的 LocalRevealVisible，
+        // 与日程页 SectionCard 完全同一条：退场时一起渐隐，入场按 index 依次上浮。
+        val revealVisible = com.lanhang.miuix.ui.miuix.LocalRevealVisible.current
+        CardReveal(visible = revealVisible, index = 0) { NexioBasicInfoCard(isDark, form) }
+        CardReveal(visible = revealVisible, index = 1) { NexioWeekdayCard(isDark, form) }
+        CardReveal(visible = revealVisible, index = 2) {
             NexioSectionTimeCard(
                 isDark = isDark,
                 form = form,
@@ -880,7 +899,7 @@ fun NexioAddCourseForm(
                 onShowTimeDialog = { stableOnTime() },
             )
         }
-        CardReveal(index = 3) {
+        CardReveal(visible = revealVisible, index = 3) {
             NexioWeekSettingCard(
                 isDark = isDark,
                 form = form,
@@ -896,7 +915,7 @@ fun NexioAddCourseForm(
         hint?.let {
             Text(it, fontSize = 13.sp, color = scheme.primary, modifier = Modifier.padding(start = 8.dp))
         }
-        CardReveal(index = 4) {
+        CardReveal(visible = revealVisible, index = 4) {
             // 项目特有：已添加课程管理列表
             val saved = remember(listTick) { ManualCourseStore.all() }
             if (saved.isNotEmpty()) {
@@ -947,8 +966,8 @@ fun NexioAddCourseForm(
                 }
             }
         }
-        CardReveal(index = 5) {
-            NexioDeleteCourseButton(isDark, "删除全部") { stableOnDeleteAll() }
+        CardReveal(visible = revealVisible, index = 5) {
+            NexioDeleteAllButton(isDark, "删除全部") { stableOnDeleteAll() }
         }
         Spacer(Modifier.height(65.dp))
     }

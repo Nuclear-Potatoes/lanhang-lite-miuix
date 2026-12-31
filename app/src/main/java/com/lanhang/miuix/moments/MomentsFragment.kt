@@ -1,7 +1,9 @@
 package com.lanhang.miuix.moments
 
+import top.yukonga.miuix.kmp.symbol.toImageVector
+
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Search
+import top.yukonga.miuix.kmp.icon.symbol.Search
 
 import android.net.Uri
 import android.os.Bundle
@@ -67,19 +69,19 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 private const val TAB_LIST_KEY = "tab_moments"
 
 /**
- * 搜索池上限（第九十四轮）。
+ * 搜索池上限。
  *
- * 用户原话：「工作圈搜索的范围太小了，只有十条，扩展到 500 条」。
- * 服务端没有搜索接口，能搜的只有本机手上的动态，所以进搜索页时自己往前翻，
- * 最多攒这么多条 —— 既是范围，也是一次搜索最多发起多少次请求的天花板。
+ * 第 184 轮（用户同意「先拉 100 条、滑到底再增量」）：从 500 降到 100。
+ * 以前一点搜索就顺序打 10 次 /timeline + 多次 /feed/batch，弱网下进搜索页几秒都没有内容、
+ * 还白耗流量。现在首屏只攒 100 条（1~2 次要不了几秒），滑到列表底部由
+ * `MomentSearchScreen` 的 atBottom 自动继续往前翻，每次再加 [SEARCH_POOL_STEP] 条。
  */
-private const val SEARCH_POOL_LIMIT = 500
+private const val SEARCH_POOL_LIMIT = 100
 
 /**
- * 「点我继续搜索」每次追加的条数（第一百一十六轮）：
- * 池子被 [SEARCH_POOL_LIMIT] 截断后再往前多翻这么多，一直点就一直往前找。
+ * 滑到底继续搜索时每次追加的条数（第 184 轮：500→100，与首屏同一档，翻得更细）
  */
-private const val SEARCH_POOL_STEP = 200
+private const val SEARCH_POOL_STEP = 100
 
 /**
  * 搜索池每页请求条数。
@@ -336,6 +338,14 @@ class MomentsFragment : Fragment() {
                     key = page,
                     forward = pageForward,
                     pageBackground = MiuixTheme.colorScheme.background,
+                    // 第 182 轮：发表页 / 个人主页 / 搜索页 / 单条动态这些二级页接预测性返回。
+                    // 手势松手时统一走 backCallback.handleOnBackPressed()（内部按当前页决定
+                    // 关哪一层、从消息页进来的还要回消息页），保证「手势回放到哪，就真的退到哪」。
+                    onBack = if (page != MomentPage.LIST) {
+                        ({ backCallback.handleOnBackPressed() })
+                    } else {
+                        null
+                    },
                 ) { currentKey: Any ->
                     val current = currentKey as MomentPage
                     when (current) {
@@ -536,7 +546,7 @@ class MomentsFragment : Fragment() {
             // 列表页：右上角一颗搜索按钮（用户第三十一轮要求「工作圈搜索在顶栏加一个搜索按钮」）
             else -> act.showToolbarMain(
                 getString(R.string.tab_moments),
-                MiuixIcons.Search,
+                MiuixIcons.Symbol.Search.toImageVector(),
                 { openSearch() },
             )
         }
@@ -587,7 +597,10 @@ class MomentsFragment : Fragment() {
     private fun loadSingle(feedId: String) {
         singleLoading = true
         singleFailed = null
-        lifecycleScope.launch {
+        // 第 183 轮：单条动态详情是「点开二级页」才有的请求，结果回来时列表页可能已经退出。
+        // 挂在 Fragment 的 lifecycleScope 上会继续写 singleFeed / 弹 toast，甚至去开二级页；
+        // 改成 viewLifecycleOwner 后 View 销毁即取消，行为与其它加载路径一致。
+        viewLifecycleOwner.lifecycleScope.launch {
             val item = withContext(Dispatchers.IO) {
                 // 直接用单条接口 /feed/{id}；拿不到有效数据再退回 /feed/batch。
                 // 真机上遇到过 /feed/batch 返回空壳 feed（字段全是 null）的情况，
@@ -785,15 +798,27 @@ class MomentsFragment : Fragment() {
         }
         viewLifecycleOwner.lifecycleScope.launch {
             try {
+                // 第 179 轮：翻页「到底」的判定改由 IO 段给出 —— 见下方 reachedEnd
+                var reachedEnd = false
                 val page = withContext(Dispatchers.IO) {
                     // 演示版：直接给本地测试帖子，不请求 /timeline 与 /feed/batch
                     if (BuildConfig.DEMO) {
                         return@withContext com.lanhang.miuix.demo.DemoData.feedPage(
                             null, if (reset) null else fromFeedId,
-                        )
+                        ).also { reachedEnd = it.size < MomentsApi.PAGE_SIZE }
                     }
                     val ids = MomentsApi.getTimeLine(if (reset) null else fromFeedId)
-                    val feeds = MomentsApi.getFeeds(ids)
+                    // 第 179 轮修「下拉刷新仍偶发 rcq failed to rce 旁边的翻页也乱」：
+                    // 判定「到底」要看**时间线给回几个 id**，不能看「取回几条详情」。
+                    // 时间线里混进已删除的动态时，坏 id 会被 /feed/batch 跳过（服务端整批报错，
+                    // 客户端二分降级后丢掉坏的那几条），详情条数天然少于 PAGE_SIZE；
+                    // 若按详情条数判到底，一次刷新就会误判「没有更早的动态了」，后面再也翻不出来。
+                    reachedEnd = ids.size < MomentsApi.PAGE_SIZE
+                    // 第 180 轮：tolerateAllBad = true —— 时间线里混着已删除动态时，
+                    // 详情取不到的就当没有，绝不让一条坏 id 把整页刷新变成「加载失败：rcq failed to rce」
+                    val feeds = MomentsApi.getFeeds(ids, tolerateAllBad = true)
+                    // 整页详情全被跳过（全是坏 id）：同样当成到底，避免滚动到底反复空转请求
+                    if (feeds.isEmpty()) reachedEnd = true
                     val userIds = feeds.flatMap { f ->
                         listOfNotNull(f.user_id) +
                             (f.likes?.mapNotNull { it.user_id } ?: emptyList()) +
@@ -818,7 +843,7 @@ class MomentsFragment : Fragment() {
                         }
                     }
                 }
-                if (page.size < MomentsApi.PAGE_SIZE) ended = true
+                if (reachedEnd) ended = true
                 fromFeedId = page.lastOrNull()?.feed_id ?: fromFeedId
                 loadFailed = false
                 emptyText = if (items.isEmpty()) AppContext.instance.getString(R.string.moments_empty) else null
@@ -917,7 +942,8 @@ class MomentsFragment : Fragment() {
                     var chunkFailed = false
                     idList.chunked(SEARCH_BATCH_CHUNK).forEach { chunk ->
                         val fetched = withContext(Dispatchers.IO) {
-                            runCatching { MomentsApi.getFeeds(chunk) }
+                            // 第 180 轮：整片都取不到时返回空表而不是抛错，搜索照样能翻页
+                            runCatching { MomentsApi.getFeeds(chunk, tolerateAllBad = true) }
                         }
                         val feeds = fetched.getOrNull()
                         if (fetched.isFailure) {

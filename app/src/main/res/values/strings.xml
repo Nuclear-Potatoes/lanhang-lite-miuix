@@ -106,6 +106,8 @@
     <string name="settings_theme_title">主题模式</string>
     <string name="settings_material_title">界面材质</string>
     <string name="settings_material_summary">玻璃与按压反馈风格</string>
+    <string name="settings_bottom_bar_title">底栏样式</string>
+    <string name="settings_bottom_bar_summary">贴边或悬浮</string>
     <string name="settings_theme_light">亮色</string>
     <string name="settings_theme_dark">暗色</string>
     <string name="settings_theme_system">跟随系统</string>

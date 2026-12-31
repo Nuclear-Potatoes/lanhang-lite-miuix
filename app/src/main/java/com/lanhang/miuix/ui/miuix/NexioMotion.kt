@@ -26,12 +26,23 @@ object NexioMotion {
     /** 课程卡片 → 详情形变（Nexio MORPH_OPEN_MILLIS = 540） */
     const val MORPH_OPEN_MS = 540
     /**
-     * 第 156 轮：按 90 帧录屏逐帧实测的课程详情形变时长。
-     * 展开 32 帧 / 收起 21 帧 @89.7fps = 357ms / 234ms，比旧的 482ms 干脆得多。
-     * 背景模糊/压暗与几何共用同一时钟、同一进度，压暗终值 0.30（实测 247→169 灰度）。
+     * 第 173 轮：课程详情形变时长回到 Nexio 源码口径
+     * （`MorphTransition.MORPH_OPEN_MILLIS = 540` / `MORPH_EXIT_MILLIS = 320`）。
+     * 展开曲线 QuartOut、收起曲线 CubicOut，背景模糊与几何共用同一条时钟。
      */
-    const val COURSE_MORPH_OPEN_MS = 340
-    const val COURSE_MORPH_CLOSE_MS = 230
+    const val COURSE_MORPH_OPEN_MS = 540
+    const val COURSE_MORPH_CLOSE_MS = 320
+    /**
+     * 第 173 轮：背景高斯模糊目标半径，对齐 Nexio `HostNavigationState.DETAIL_BACKDROP_BLUR_DP = 16f`。
+     * Nexio 是把这个半径**逐帧**喂给下层 `RenderEffect`（0 → 16dp），不是淡入一张静态模糊图。
+     */
+    const val COURSE_BLUR_DP = 16f
+    /**
+     * 第 173 轮：背景整体缩小的终值（用户口述「展开时整体缩放变小」）。
+     * Nexio 源码里详情 morph **只有模糊、没有缩放**（`CourseScheduleAppState.kt:1602` 明确写
+     * 「详情 morph 只做下层模糊，不做缩放」），此项是按用户要求补的，与模糊共用同一进度。
+     */
+    const val COURSE_BACKDROP_SCALE = 0.96f
     const val COURSE_SCRIM_MAX = 0.30f
     const val TRANS_OPEN_MS = 500
     /** 详情内容淡入：严格等卡片形变到 100% 后才开始，胶囊绝不被压扁 */

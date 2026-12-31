@@ -79,6 +79,8 @@
     <string name="settings_theme_title">Theme</string>
     <string name="settings_material_title">Surface material</string>
     <string name="settings_material_summary">Glass and press feedback style</string>
+    <string name="settings_bottom_bar_title">Bottom bar style</string>
+    <string name="settings_bottom_bar_summary">Edge-attached or floating</string>
     <string name="settings_theme_light">Light</string>
     <string name="settings_theme_dark">Dark</string>
     <string name="settings_theme_system">System default</string>

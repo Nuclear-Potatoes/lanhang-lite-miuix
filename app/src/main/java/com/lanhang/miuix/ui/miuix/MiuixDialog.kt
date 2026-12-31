@@ -9,6 +9,8 @@ import android.view.Gravity
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
+import androidx.compose.runtime.CompositionLocalProvider
+import com.kyant.backdrop.Backdrop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -78,6 +80,7 @@ import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.basic.TextFieldDefaults
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.VerticalDivider
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -116,26 +119,30 @@ class MiuixDialogSpec(
      * 与所有其它弹窗完全同一份代码**。
      */
     val content: (@Composable (dismiss: () -> Unit) -> Unit)? = null,
+    /** 宿主真实 backdrop（添加课程页等叠加层内弹窗显式传入，确保三档材质采样正确的背后画面） */
+    val backdrop: Backdrop? = null,
 )
 
 @Composable
-private fun DialogCardBody(spec: MiuixDialogSpec, dismiss: () -> Unit) {
+private fun DialogCardBody(spec: MiuixDialogSpec, dismiss: () -> Unit, host: android.app.Activity? = null) {
     val scheme = MiuixTheme.colorScheme
     val screenHeightDp = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
-    MiuixDialogCard {
+    MiuixDialogCard(host = host) {
         // 卡片外壳没有 padding：content 必须自己给上下左右留白。
         // 第 168 轮：对齐 Nexio OverlayDialog 的排版顺序 —— 标题在上、内容在下；
         // 原先 spec.content 排在 title 之前，导致节次/时间滚轮弹窗的标题压在滚轮上。
         Column(Modifier.fillMaxWidth()) {
             if (spec.title != null || spec.summary != null) {
+                val noBody = spec.content == null && spec.items.isEmpty() &&
+                    spec.rows.isEmpty() && spec.actions.isEmpty()
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(
                             start = 24.dp,
                             end = 24.dp,
-                            top = 22.dp,
-                            bottom = if (spec.items.isEmpty() && spec.rows.isEmpty()) 20.dp else 12.dp,
+                            top = 24.dp,
+                            bottom = if (noBody) 24.dp else 12.dp,
                         ),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -143,7 +150,7 @@ private fun DialogCardBody(spec: MiuixDialogSpec, dismiss: () -> Unit) {
                         Text(
                             text = it,
                             style = MiuixTheme.textStyles.title4,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Medium,
                             textAlign = TextAlign.Center,
                         )
                     }
@@ -167,11 +174,23 @@ private fun DialogCardBody(spec: MiuixDialogSpec, dismiss: () -> Unit) {
                 }
             }
 
-            // 自定义内容（与 Nexio OverlayDialog 一致：标题之后、操作按钮之前）
-            spec.content?.invoke(dismiss)
+            // 自定义内容（与 Nexio `DialogContentLayout` 的 insideMargin = 24dp 完全一致：
+            // 标题之后、操作按钮之前，左右各留 24dp；无后续按钮时底部再留 24dp，
+            // 杜绝滚轮弹窗的取消/确定按钮与卡片边缘重合）
+            spec.content?.let { body ->
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = 24.dp,
+                            end = 24.dp,
+                            bottom = if (spec.actions.isEmpty() && spec.items.isEmpty() && spec.rows.isEmpty()) 24.dp else 0.dp,
+                        ),
+                ) { body(dismiss) }
+            }
 
             if (spec.rows.isNotEmpty()) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp)) {
                     spec.rows.forEach { (label, value) ->
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
@@ -245,8 +264,8 @@ private fun DialogCardBody(spec: MiuixDialogSpec, dismiss: () -> Unit) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     spec.actions.forEachIndexed { index, action ->
                         // 多个按钮时，最后一个当主操作（主色填充），其余为浅灰次要按钮
@@ -254,7 +273,7 @@ private fun DialogCardBody(spec: MiuixDialogSpec, dismiss: () -> Unit) {
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(46.dp)
+                                .height(48.dp)
                                 .continuousClip(16.dp)
                                 .background(
                                     if (isPrimary) scheme.primary
@@ -434,9 +453,21 @@ fun rememberDialogCornerDp(): Dp {
     return (if (cornerDp > 0f) cornerDp else 34f).dp
 }
 
-/** 对话框卡片外壳：所有弹窗共用这一个（圆角 / 三档材质 / 宽度） */
+/**
+ * 第 179 轮：独立 Dialog 窗口为什么必须由调用方传 [MiuixDialogCard.hostView]。
+ *
+ * 弹窗里的 `LocalView` 是**这个 Dialog 自己的 DecorView**，它的 context 是 Dialog 的
+ * ContextThemeWrapper，`findHostActivity()` 找不到 Activity —— 于是拿去抓快照恒为 null
+ * （真机 logcat 里就是 `direct host draw failed` + `no host window for PixelCopy`），
+ * `nexioDialogSurface` 全部退回纯色 `background(baseColor)`。
+ * 表现出来就是：所有没显式传 backdrop 的弹窗（工作圈发表评论、确认框、选择器…）
+ * 都不跟随「界面材质」变化，永远是一块实色。
+ *
+ * 现在由各弹窗工厂把**宿主 Activity 的 decorView** 传进来做快照，
+ * 三档材质（液态 / 柔光 / 清透磨砂 / 实色）对所有弹窗一致生效。
+ */
 @Composable
-fun MiuixDialogCard(content: @Composable () -> Unit) {
+fun MiuixDialogCard(host: android.app.Activity? = null, content: @Composable () -> Unit) {
     // 第 164 轮：G2 连续圆角 + 按 NexioStyle.level 实时切换的三档真玻璃材质，
     // 与二级菜单同一套 kyant backdrop 管线（vibrancy + blur + lens）。
     val corner = rememberDialogCornerDp()
@@ -444,9 +475,10 @@ fun MiuixDialogCard(content: @Composable () -> Unit) {
     val isDark = isDarkTheme()
     val base = MiuixTheme.colorScheme.surfaceContainer
     val provided = LocalDialogBackdrop.current
-    val localView = androidx.compose.ui.platform.LocalView.current
+    // 第 179 轮：宿主没显式给 backdrop 时，用宿主 Activity 的 decorView 抓一张快照兜底
     val fallback = rememberDialogHostBackdrop(
-        if (provided != null) null else localView.context.findHostActivity()?.window?.decorView
+        if (provided != null) null else host?.window?.decorView,
+        host,
     )
     Box(
         modifier = Modifier
@@ -511,7 +543,7 @@ fun showMiuixInput(
                 }
                 LaunchedEffect(Unit) {
                     visible = true
-                    animateDim(DIM_AMOUNT, DIALOG_ENTER_MS.toLong())
+                    animateDim(dialogDimAmount(), DIALOG_ENTER_MS.toLong())
                 }
                 val dismissAnimated: () -> Unit = {
                     if (visible) {
@@ -532,7 +564,7 @@ fun showMiuixInput(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 6.dp)
-                            .padding(bottom = rememberBottomSafeInsetDp())
+                            .padding(bottom = rememberBottomSafeInsetDp(22.dp))
                             .pointerInput(Unit) { detectTapGestures { } },
                         contentAlignment = Alignment.BottomCenter,
                     ) {
@@ -548,7 +580,9 @@ fun showMiuixInput(
                             ) + fadeOut(tween(DIALOG_EXIT_MS)),
                         ) {
                             val scheme = MiuixTheme.colorScheme
-                            MiuixDialogCard {
+                            // 第 179 轮：把宿主 Activity 的 decorView 交给卡片做材质快照，
+                            // 评论输入弹窗才真正跟随「界面材质」三档切换
+                            MiuixDialogCard(host = host) {
                                 Column(Modifier.fillMaxWidth()) {
                                     if (title != null) {
                                         Box(
@@ -566,26 +600,51 @@ fun showMiuixInput(
                                             )
                                         }
                                     }
-                                    TextField(
-                                        value = text,
-                                        onValueChange = { text = it },
-                                        label = placeholder.orEmpty(),
-                                        minLines = 1,
-                                        maxLines = 4,
+                                    // 第 181 轮：输入框的「说点什么…」外框必须**常驻**。
+                                    // 第 179 轮把 TextField 底色改透明后，Miuix 只在聚焦（点进去）时才画描边，
+                                    // 没点进去时看上去就是一段裸文字，用户反馈「只有点进去才有提示框」。
+                                    // 现在由外层 Box 画一圈常驻淡框（8% 底 + 18% 描边），
+                                    // TextField 自己的边框设透明，避免聚焦时两层描边叠出重影 ——
+                                    // 材质依然由外层 MiuixDialogCard 透出，不改回不透明实色。
+                                    val fieldShape = com.lanhang.miuix.ui.miuix.g2.ContinuousRoundedRectangle(16.dp)
+                                    Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 24.dp),
-                                    )
+                                            .padding(horizontal = 24.dp)
+                                            .clip(fieldShape)
+                                            .background(scheme.onSurfaceVariantSummary.copy(alpha = 0.08f))
+                                            .border(
+                                                1.dp,
+                                                scheme.onSurfaceVariantSummary.copy(alpha = 0.18f),
+                                                fieldShape,
+                                            ),
+                                    ) {
+                                        TextField(
+                                            value = text,
+                                            onValueChange = { text = it },
+                                            label = placeholder.orEmpty(),
+                                            minLines = 1,
+                                            maxLines = 4,
+                                            colors = TextFieldDefaults.textFieldColors(
+                                                backgroundColor = Color.Transparent,
+                                                labelColor = scheme.onSurfaceVariantSummary,
+                                                borderColor = Color.Transparent,
+                                            ),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
                                     Row(
+                                        // 第 179 轮：按钮行尺寸对齐 DialogCardBody（48dp 高 / 12dp 间距 /
+                                        // 左右 24dp / 底部 24dp），评论弹窗与其它弹窗的按钮版式完全一致
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 24.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     ) {
                                         Box(
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .height(46.dp)
+                                                .height(48.dp)
                                                 .continuousClip(16.dp)
                                                 .background(scheme.onSurfaceVariantSummary.copy(alpha = 0.10f))
                                                 .clickable { dismissAnimated() },
@@ -601,7 +660,7 @@ fun showMiuixInput(
                                         Box(
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .height(46.dp)
+                                                .height(48.dp)
                                                 .continuousClip(16.dp)
                                                 .background(scheme.primary)
                                                 .clickable {
@@ -663,6 +722,7 @@ fun showMiuixDialog(context: Context, spec: MiuixDialogSpec): Dialog {
         installViewTreeOwners(host ?: context)
         setContent {
             LanhangMiuixTheme(darkTheme = ThemeState.isDark) {
+                CompositionLocalProvider(LocalDialogBackdrop provides spec.backdrop) {
                 // 2026-10-25 用户反馈「对话框动画非常生硬」：之前卡片是「啪」一下出现。
                 // 现在照 Miuix 面板的观感做：卡片从下方 1/6 高度弹上来 + 缩放 0.94→1 + 渐显，
                 // 遮罩同时 0 →0.42 渐深；退场反向并延后真正 dismiss，避免闪断。
@@ -700,7 +760,7 @@ fun showMiuixDialog(context: Context, spec: MiuixDialogSpec): Dialog {
                 }
                 LaunchedEffect(Unit) {
                     visible = true
-                    animateDim(DIM_AMOUNT, DIALOG_ENTER_MS.toLong())
+                    animateDim(dialogDimAmount(), DIALOG_ENTER_MS.toLong())
                 }
                 val dismissAnimated: () -> Unit = {
                     if (visible) {
@@ -741,9 +801,10 @@ fun showMiuixDialog(context: Context, spec: MiuixDialogSpec): Dialog {
                             targetOffsetY = { it },
                         ) + fadeOut(tween(DIALOG_EXIT_MS)),
                     ) {
-                        DialogCardBody(spec = spec, dismiss = dismissAnimated)
+                        DialogCardBody(spec = spec, dismiss = dismissAnimated, host = host)
                     }
                   }
+                }
                 }
             }
         }
@@ -758,7 +819,9 @@ fun showMiuixDialog(context: Context, spec: MiuixDialogSpec): Dialog {
         // 贴屏幕真底（允许盖住底部 Tab，用户 2026-10-25 明确要求）
         setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
         addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-        setDimAmount(0.42f)
+        // 第 170 轮：绝不在 show() 首帧直接设 0.42（会有一帧骤然压暗，观感同课程卡片缩小时）；
+        // 从 0 起由 animateDim 平滑过渡到 Nexio 的 windowDimming×0.6
+        setDimAmount(0f)
         // 关掉系统窗口级动画：否则 dismiss 时窗口整体还会自己淡出一次，
         // 和我们的「原地缩回」叠在一起，看起来就是「淡出」（用户 2026-10-25 反馈）
         setWindowAnimations(0)
@@ -873,7 +936,8 @@ fun showMiuixProgress(
         installViewTreeOwners(host ?: context)
         setContent {
             LanhangMiuixTheme(darkTheme = ThemeState.isDark) {
-                MiuixDialogCard {
+                // 第 179 轮：进度弹窗同样吃宿主 decorView 的材质快照
+                MiuixDialogCard(host = host) {
                     Column(Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier.fillMaxWidth().padding(24.dp),
@@ -930,7 +994,7 @@ fun showMiuixProgress(
         // 贴屏幕真底（允许盖住底部 Tab）
         setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
         addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-        setDimAmount(0.42f)
+        setDimAmount(dialogDimAmount())
         // 关掉系统窗口级动画：否则 dismiss 时窗口整体还会自己淡出一次，
         // 和我们的「原地缩回」叠在一起，看起来就是「淡出」（用户 2026-10-25 反馈）
         setWindowAnimations(0)
@@ -952,8 +1016,12 @@ fun showMiuixProgress(
     return MiuixProgressDialog(dialog, textState)
 }
 
-/** 对话框遮罩最深值 */
-private const val DIM_AMOUNT = 0.42f
+/**
+ * 对话框遮罩最深值（第 170 轮）：对齐 Nexio `DialogContentLayout` 的
+ * `windowDimming × 0.6` —— 浅色 0.30×0.6=0.18、深色 0.60×0.6=0.36。
+ * 旧值 0.42 叠加添加课程页已有的 0.20 压暗，弹窗一弹出背景就灰成一片。
+ */
+private fun dialogDimAmount(): Float = if (ThemeState.isDark) 0.36f else 0.18f
 
 /** 进出场时长（毫秒） */
 private const val DIALOG_ENTER_MS = 260

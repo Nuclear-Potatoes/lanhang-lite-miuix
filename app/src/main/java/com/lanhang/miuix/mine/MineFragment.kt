@@ -232,6 +232,10 @@ class MineFragment : Fragment() {
                         com.lanhang.miuix.ui.miuix.NexioStyle.apply(level)
                         render()
                     },
+                    onBottomBarStyle = { style ->
+                        com.lanhang.miuix.ui.shell.BottomBarStyleStore.apply(style)
+                        render()
+                    },
                     onLanguageMode = { mode ->
                         if (mode != Session.language) {
                             Session.language = mode
@@ -321,6 +325,7 @@ class MineFragment : Fragment() {
             page = stack.last().page,
             themeLabel = currentThemeLabel(),
             materialLabel = currentMaterialLabel(),
+            bottomBarLabel = currentBottomBarLabel(),
             languageLabel = currentLanguageLabel(),
             account = Session.name.ifEmpty { Session.username }.ifEmpty { "--" },
             version = version,
@@ -630,7 +635,11 @@ class MineFragment : Fragment() {
         val uid = Session.userId
         if (uid.isEmpty()) return
         staffLoaded = true
-        lifecycleScope.launch {
+        // 第 183 轮：改用 viewLifecycleOwner 的作用域。原来挂在 Fragment 的 lifecycleScope 上，
+        // 请求回来时如果 View 已经销毁（切 Tab、被替换），仍会写 uiState 并调 render()/syncToolbar()，
+        // 而 render() 里用 requireContext()、syncToolbar() 会摸 Activity 的顶栏 ——
+        // Fragment 已 detach 时就是一次 IllegalStateException 崩溃。
+        viewLifecycleOwner.lifecycleScope.launch {
             val staff = if (BuildConfig.DEMO) {
                 com.lanhang.miuix.demo.DemoData.meStaff()
             } else {
@@ -713,7 +722,9 @@ class MineFragment : Fragment() {
         lifecycleScope.launch {
             try {
                 val from = if (reset) null else selfFromFeedId
-                val fetched = MomentFeedSource.load(Session.userId, from, MomentsApi.PAGE_SIZE)
+                // 第 181 轮：到底与否由时间线给回多少 id 决定，不能再按「取回几条」判
+                val page = MomentFeedSource.loadPage(Session.userId, from, MomentsApi.PAGE_SIZE)
+                val fetched = page.items
                 val merged = if (reset) fetched else uiState.selfItems + fetched
                 if (fetched.isNotEmpty()) {
                     selfFromFeedId = fetched.last().feed.feed_id ?: selfFromFeedId
@@ -722,7 +733,7 @@ class MineFragment : Fragment() {
                     selfItems = merged,
                     selfLoading = false,
                     selfRefreshing = false,
-                    selfEnded = fetched.size < MomentsApi.PAGE_SIZE,
+                    selfEnded = !page.hasMore,
                 )
             } catch (e: Exception) {
                 uiState = uiState.copy(selfLoading = false, selfRefreshing = false)
@@ -826,6 +837,12 @@ class MineFragment : Fragment() {
 
     private fun currentMaterialLabel(): String =
         materialLabel(com.lanhang.miuix.ui.miuix.NexioStyle.level)
+
+    /** 第 186 轮：底栏形态（贴边 / 悬浮）的当前文案 */
+    private fun currentBottomBarLabel(): String {
+        val style = com.lanhang.miuix.ui.shell.BottomBarStyleStore.style
+        return if (java.util.Locale.getDefault().language == "zh") style.labelZh else style.labelEn
+    }
 
     private fun showMaterialDialog() {
         val levels = com.lanhang.miuix.ui.miuix.NexioMaterialLevel.entries

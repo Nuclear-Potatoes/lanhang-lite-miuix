@@ -3,7 +3,7 @@ import java.util.Properties
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
+    // 第 171 轮（AGP 9）：内置 Kotlin 接管 Kotlin 编译，不再 apply org.jetbrains.kotlin.android
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
@@ -19,7 +19,7 @@ val hasReleaseSigning = listOf(
 ).all { it.isPresent }
 
 /** 两个变体共用同一版本号；APK 文件名与输出目录里的 versionName 都从它取 */
-val appVersionName = "1.9.0"
+val appVersionName = "2.0.0"
 
 /**
  * 自用版（self）的更新源：私有仓库 + 只读 token。
@@ -44,12 +44,15 @@ val selfUpdateProxy = localProps.getProperty("lanhangSelfProxy").orEmpty().trim(
 android {
     namespace = "com.lanhang.miuix"
     compileSdk = 37
+    // compose 1.13.x / androidx core 1.19 的 AAR 元数据要求更高的 compileSdk 次版本，
+    // 37.1 仍被拒（有依赖要 37.2），故直接取 37.2
+    compileSdkMinor = 2
 
     defaultConfig {
         applicationId = "com.lanhang.miuix"
         minSdk = 26
         targetSdk = 35
-        versionCode = 97
+        versionCode = 98
         versionName = appVersionName
         // 私信引入的融云 SDK 每个 ABI 都带一份 ~9MB 的 libRongIMLib.so；x86（32 位模拟器）
         // 没有真实设备，去掉省 9MB。arm64 + armeabi-v7a 覆盖真机，x86_64 覆盖模拟器。
@@ -120,6 +123,8 @@ android {
         compose = true
         // 演示版靠 BuildConfig.DEMO 在运行期分叉数据源
         buildConfig = true
+        // 第 171 轮（AGP 9）：demo 变体用 resValue 改应用名，AGP 9 起该特性需显式开启
+        resValues = true
     }
 }
 
@@ -134,12 +139,6 @@ androidComponents {
                 "lanhang-miuix-$versionName-${variant.flavorName}.apk"
             )
         }
-    }
-}
-
-kotlin {
-    compilerOptions {
-        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
 }
 
@@ -164,22 +163,27 @@ dependencies {
     implementation("androidx.viewpager2:viewpager2:1.1.0")
 
     // Compose：2026-10-24 起承载 Miuix 设计体系的界面（用户指定引入 miuix）
-    implementation(platform("androidx.compose:compose-bom:2026.01.01"))
+    // 第 171 轮：miuix 0.9.5-rc08 依赖 org.jetbrains.compose 1.13.0 → androidx compose 1.13.x，
+    // BOM 必须同步抬到 2026.12.00（内含 compose 1.13.1 / material3 1.5.0），否则各模块版本错位。
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.activity:activity-compose:1.9.2")
     // Miuix 的 OverlayDialog 依赖 androidx.navigationevent（返回键处理）。它本来就在
     // miuix-ui 的运行时依赖里，只是不作为 api 暴露；这里仅 compileOnly 引用，
     // 不往 APK 里加任何东西，作用是给 ComposeView 补一个 LocalNavigationEventDispatcherOwner。
-    compileOnly("androidx.navigationevent:navigationevent-compose:1.1.1")
+    // 第 171 轮：miuix 0.9.5 自身引用的是 1.2.0，这里对齐。
+    compileOnly("androidx.navigationevent:navigationevent-compose:1.2.0")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     // coil 的 Compose 扩展（与既有 coil 2.6.0 同版本，不引入新的图片加载栈）
     implementation("io.coil-kt:coil-compose:2.6.0")
     // Miuix：用户指定的设计库（github.com/compose-miuix-ui/miuix）
-    // 0.9.1 = 与项目 Kotlin 2.3.21 / Compose 1.11 对齐的版本
-    implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.1")
-    implementation("top.yukonga.miuix.kmp:miuix-preference:0.9.1")
-    implementation("top.yukonga.miuix.kmp:miuix-icons:0.9.1")
+    // 第 171 轮：0.9.1 → 0.9.5-rc08（Maven 上无正式版，rc08 是 2026-12-30 最新）。
+    // 0.9.5-rc03 起 miuix-icons / miuix-glass-icons 已删除，图标统一走 miuix-icons-symbol，
+    // 用法由 `top.yukonga.miuix.kmp.icon.extended.X` 改为 `MiuixIcons.Symbol.X`。
+    implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.5-rc08")
+    implementation("top.yukonga.miuix.kmp:miuix-preference:0.9.5-rc08")
+    implementation("top.yukonga.miuix.kmp:miuix-icons-symbol:0.9.5-rc08")
     // 第 161 轮：Nexio 课程表二级菜单的液态玻璃材质（kyant0 backdrop 2.0.0，
     // 与项目 Kotlin 2.3.21 / Compose 1.11 对齐；Nexio 的 LiquidGlassDropdownMenu 直接基于它）
     implementation("io.github.kyant0:backdrop:2.0.0")

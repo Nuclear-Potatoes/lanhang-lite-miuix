@@ -16,18 +16,29 @@ import kotlinx.coroutines.withContext
  * 我的「相册」、我的「个人主页」、他人的「个人主页」全都走这里；
  * 「工作圈」Tab 自己的翻页逻辑仍留在 MomentsFragment（它还要管发表）。
  */
+/**
+ * 一页动态 + 「还有没有更早的」判定。
+ *
+ * 第 181 轮：翻页结束原来靠调用方写 `fetched.size < PAGE_SIZE`，而
+ * `/feed/batch` 现在会**静默跳过已删除的 id**（tolerateAllBad），一页 10 个 id 里坏两个
+ * 就只剩 8 条 —— 调用方据此误判「到底了」，个人主页/相册再也翻不出更早的动态。
+ * 判定必须看**时间线给回几个 id**，所以把它一起带出来。
+ */
+data class FeedPage(val items: List<MomentItem>, val hasMore: Boolean)
+
 object MomentFeedSource {
 
     /** [userId] 为空 = 公共时间线 */
-    suspend fun load(
+    suspend fun loadPage(
         userId: String?,
         fromFeedId: String?,
         size: Int = MomentsApi.PAGE_SIZE,
-    ): List<MomentItem> = withContext(Dispatchers.IO) {
+    ): FeedPage = withContext(Dispatchers.IO) {
         // 演示版：直接给本地测试帖子，不请求 /timeline 与 /feed/batch
         if (BuildConfig.DEMO) {
-            return@withContext com.lanhang.miuix.demo.DemoData.feedPage(userId, fromFeedId)
+            val demo = com.lanhang.miuix.demo.DemoData.feedPage(userId, fromFeedId)
                 .map { MomentItem(it) }
+            return@withContext FeedPage(demo, demo.size >= size)
         }
         val ids = if (userId.isNullOrEmpty()) {
             MomentsApi.getTimeLine(fromFeedId, size)
@@ -35,9 +46,10 @@ object MomentFeedSource {
             MomentsApi.getUserTimeLine(userId, fromFeedId, size)
         }
         if (ids.isEmpty()) {
-            emptyList()
+            FeedPage(emptyList(), hasMore = false)
         } else {
-            val feeds = MomentsApi.getFeeds(ids)
+            // 第 180 轮：同工作圈，坏 id 只跳过、不整页报错
+            val feeds = MomentsApi.getFeeds(ids, tolerateAllBad = true)
             // 姓名/头像走 POST /staffs/batch。除了作者，点赞和评论的人也要解析，
             // 否则个人主页、相册里全是「用户 赞了」「用户 回复 用户」。
             UserInfoCache.resolve(
@@ -56,9 +68,20 @@ object MomentFeedSource {
                     list
                 }
             )
-            feeds.map { MomentItem(it) }
+            // 一页 id 全都取不到（全被删）：当成到底，避免翻页空转
+            FeedPage(
+                items = feeds.map { MomentItem(it) },
+                hasMore = ids.size >= size && feeds.isNotEmpty(),
+            )
         }
     }
+
+    /** 只要这一页的动态（不关心是否到底的调用方用这个） */
+    suspend fun load(
+        userId: String?,
+        fromFeedId: String?,
+        size: Int = MomentsApi.PAGE_SIZE,
+    ): List<MomentItem> = loadPage(userId, fromFeedId, size).items
 }
 
 /** 点赞 / 评论 / 删除：三个宿主（工作圈、相册、个人主页）共用，避免三份实现漂移 */

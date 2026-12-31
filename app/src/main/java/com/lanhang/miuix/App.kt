@@ -19,6 +19,12 @@ class App : Application() {
         MiniappApi.init(this)
         MomentsApi.init(this)
         Session.init(this)
+        // 第 186 轮：AppContext 必须排在 applyTheme() 之前。
+        // applyTheme() 里的 NexioStyle.init() / BottomBarStyleStore.init() 都靠 AppContext.instance
+        // 读 SharedPreferences，而它是 lateinit —— 以前这里排在 applyTheme 之后，
+        // 两个 init 里 runCatching 吞掉了 UninitializedPropertyAccessException 直接返回默认值，
+        // 结果是「界面材质」「底栏样式」改完重启就丢（材质退回柔光、底栏退回贴边）。
+        AppContext.init(this)
         // 旧版用 AppCompat 的 per-app language 会把语言写进系统设置，
         // 它的优先级高于我们 wrap 的语言，所以这里清一次，避免「跟随系统」被系统记录盖掉
         if (!androidx.appcompat.app.AppCompatDelegate.getApplicationLocales().isEmpty) {
@@ -35,7 +41,6 @@ class App : Application() {
         applyTheme()
         // 校园网密码的 Keystore 存储（第十六轮）
         com.lanhang.miuix.campusnet.CampusNetStore.init(this)
-        AppContext.init(this)
         ScheduleRepository.init(this)
         GradesRepository.init(this)
         // 工作圈关键词过滤 + 上课提醒（第三十一轮）
@@ -113,6 +118,8 @@ class App : Application() {
         // 进程级主题状态同步一份：Compose 层读 ThemeState.isDark，不再依赖 Activity configuration
         com.lanhang.miuix.ui.miuix.ThemeState.applyMode(Session.themeMode)
         com.lanhang.miuix.ui.miuix.NexioStyle.init()
+        // 第 186 轮：底栏形态（贴边 / 悬浮）也从同一份 SharedPreferences 读回
+        com.lanhang.miuix.ui.shell.BottomBarStyleStore.init()
         androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(
             when (Session.themeMode) {
                 "light" -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO

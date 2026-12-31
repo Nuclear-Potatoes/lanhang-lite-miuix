@@ -1,6 +1,5 @@
 package com.lanhang.miuix.schedule
 
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -62,30 +61,27 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
+import com.lanhang.miuix.ui.miuix.NexioMotion
 import com.lanhang.miuix.ui.miuix.g2.ContinuousRoundedRectangle
 import top.yukonga.miuix.kmp.basic.Text
 import kotlin.math.roundToInt
 
 /**
- * 第 156 轮：按 90 帧录屏（Screenrecorder-2026-12-30-13-36-35-665）逐帧实测重做曲线。
- * 把 488 宽的缩略帧里浅蓝详情卡宽度从源卡 74px → 终态 440px 归一化，
- * u = (f-118)/32 时实测 p = .328/.393/.563/.699/.803/.874/.929/.962/.984，
- * 与 CubicOut(u) = 1-(1-u)^3 拟合最好（.176/.398/.578/.718/.822/.897/.947/.978/.993）。
- * 关键结论：**首帧即冲掉约 1/4 行程，没有「温和起步」**；纵向只比横向领先 0.06~0.09，
- * 所以两轴共用同一条三次曲线、纵向时间仅提前 10%，不再走第 146~153 轮的
- * 「软起步 + 4.5 次幂 + 5 次幂 / 先长高再摊宽」分离曲线（那是拖沓不自然的根因）。
+ * 第 173 轮：曲线全部回到 Nexio 源码口径（此前第 156 轮按本机 90 帧录屏拟合过 CubicOut，
+ * 与源码不符，本轮按用户要求以源码为准）。
+ *
+ * Nexio `ui/effects/motion/MorphTransition.kt`：
+ * `MorphOpenEase = OobeQuartOutEasing`（= 1-(1-t)^4.5）、`MorphExitEase = OobeCubicOutEasing`；
+ * 时长 `MORPH_OPEN_MILLIS = 540` / `MORPH_EXIT_MILLIS = 320`（见 [NexioMotion]）。
  */
-private fun cubicOut(x: Float): Float {
-    val t = x.coerceIn(0f, 1f)
-    val q = 1f - t
-    return 1f - q * q * q
-}
+private fun morphX(t: Float): Float = NexioMotion.QuartOut.transform(t.coerceIn(0f, 1f))
 
-/** 横向几何进度：CubicOut，起手快、收尾绵 */
-private fun morphX(t: Float): Float = cubicOut(t)
-
-/** 纵向几何进度：同族曲线，时间仅提前 10%，与实测「高度略领先宽度」一致 */
-private fun morphY(t: Float): Float = cubicOut(t * 1.10f)
+/**
+ * 纵向几何进度：同一条展开曲线，时间仅提前 10%，与实测「高度略领先宽度」一致。
+ * 必须先把时间夹到 1：`1-(1-t)^4.5` 里 `1-t` 一旦为负，Float.pow(4.5) 会返回 NaN。
+ */
+private fun morphY(t: Float): Float =
+    NexioMotion.QuartOut.transform((t * 1.10f).coerceIn(0f, 1f))
 
 /** 卡片每帧的几何参数（目标尺寸 + 源尺寸 + 两端圆角，px） */
 private data class MorphGeom(
@@ -365,13 +361,8 @@ private fun CourseDetailContent(
                         .fillMaxSize()
                         .graphicsLayer {
                             val p = effectiveP(progress.value, closing.value, closeBase.value)
-                            // 第 156 轮：实测 p≈0.33 时卡上「班会 / 11:40-13:00」已清晰可读，
-                            // 源卡像素在 p≈0.31 前淡完、详情内容在 p≈0.32 全显，紧密交叉无空档
-                            alpha = if (closing.value) {
-                                (1f - p / 0.32f).coerceIn(0f, 1f)
-                            } else {
-                                (1f - p * 3.2f).coerceIn(0f, 1f)
-                            }
+                            // Nexio `MorphAnimState.snapshotAlpha = (1 - p * 3)`：源卡像素在 p≈1/3 淡完
+                            alpha = (1f - p * 3f).coerceIn(0f, 1f)
                         },
                 )
             }
@@ -393,12 +384,9 @@ private fun CourseDetailContent(
                         scaleY = 1f / sy
                         transformOrigin = TransformOrigin(0f, 0f)
                         val p = effectiveP(t, closing.value, closeBase.value)
-                        // 第 156 轮：详情内容随卡片前 1/3 行程快速出现（实测 p≈0.33 已可读）
-                        alpha = if (closing.value) {
-                            ((p - 0.04f) / 0.28f).coerceIn(0f, 1f)
-                        } else {
-                            ((p - 0.02f) / 0.30f).coerceIn(0f, 1f)
-                        }
+                        // Nexio `MorphAnimState.contentAlpha = ((p - 0.1) / 0.5)`：p=0.1 起淡入、p=0.6 全显。
+                        // 展开/收起共用同一条公式（Nexio 也是按 p 单向取值，不区分方向）。
+                        alpha = ((p - 0.1f) / 0.5f).coerceIn(0f, 1f)
                     },
             ) { body() }
         }
@@ -411,7 +399,7 @@ private fun CourseDetailContent(
                 .size(56.dp)
                 .graphicsLayer {
                     val p = effectiveP(progress.value, closing.value, closeBase.value)
-                    alpha = ((p - 0.15f) / 0.55f).coerceIn(0f, 1f)
+                    alpha = ((p - 0.1f) / 0.5f).coerceIn(0f, 1f)
                 }
                 .clip(ContinuousRoundedRectangle(28.dp))
                 .drawBehind {
@@ -668,26 +656,23 @@ private fun closeElapsed(t: Float, base: CourseDetailCloseBase): Float =
     ((base.t0 - t) / base.t0.coerceAtLeast(1e-4f)).coerceIn(0f, 1f)
 
 /**
- * 第 156 轮：收起与展开**不同族**——实测（剩余行程）1 → .936/.692/.449/.244/.115/.038 → 0，
- * 首 14% 时间只走 6.4%，是「慢起手 + 中段加速 + 慢收尾」的 S 曲线（而非展开的 CubicOut）。
- * 与本机慢放录屏对照后确认 FastOutSlowIn 最贴合（第 150 轮选它是对的，
- * 当时的不自然是 482ms 过长 + 背景 100ms 独立回正造成的割裂，不是曲线本身）。
+ * 第 173 轮：收起曲线回到 Nexio 源码的 `MorphExitEase = OobeCubicOutEasing`，时长 320ms。
+ * 第 156 轮曾按本机录屏改判为 FastOutSlowIn，源码里没有这条曲线，本轮撤销。
  */
 private fun closeProgressX(t: Float, base: CourseDetailCloseBase): Float =
-    base.px0 * (1f - FastOutSlowInEasing.transform(closeElapsed(t, base)))
+    base.px0 * (1f - NexioMotion.CubicOut.transform(closeElapsed(t, base)))
 
 private fun closeProgressY(t: Float, base: CourseDetailCloseBase): Float =
-    base.py0 * (1f - FastOutSlowInEasing.transform(closeElapsed(t, base)))
+    base.py0 * (1f - NexioMotion.CubicOut.transform(closeElapsed(t, base)))
 
 /** 卡片横向几何进度（供宿主判断何时落位并恢复原课程块） */
 fun courseDetailCardProgress(t: Float, closing: Boolean, base: CourseDetailCloseBase): Float =
     if (closing) closeProgressX(t, base) else morphX(t)
 
 /**
- * 第 156 轮：背景模糊 / 压暗与卡片几何**严格共用同一进度**。
- * 实测展开 247 → 223 → 207 → 196 → 187 → 180 → 176 → 172 → 169 灰度，
- * 收起 169 → 174 → 193 → 212 → 228 → 238 → 244 → 247，
- * 与卡片宽度曲线同步单调（背景约滞后 0.03u），没有独立的快速淡出段。
+ * 背景模糊半径 / 缩放 / 压暗与卡片几何**严格共用同一进度**（第 173 轮对齐 Nexio：
+ * 展开 `tween(540, OobeQuartOutEasing)`、收起 `tween(320, OobeCubicOutEasing)`，
+ * 背景与卡片同拍，不存在独立的快速淡出段）。
  */
 fun courseDetailBackdropProgress(t: Float, closing: Boolean, base: CourseDetailCloseBase): Float =
     if (closing) closeProgressX(t, base) else morphX(t)

@@ -1,5 +1,7 @@
 package com.lanhang.miuix.schedule
 
+import com.lanhang.miuix.ui.miuix.symbolIcon
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -28,12 +30,12 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Add
-import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
-import top.yukonga.miuix.kmp.icon.extended.GridView
-import top.yukonga.miuix.kmp.icon.extended.ListView
-import top.yukonga.miuix.kmp.icon.extended.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.Add
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.GridView
+import top.yukonga.miuix.kmp.icon.symbol.ListView
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -98,7 +100,7 @@ fun ScheduleHeader(
             cornerRadius = 50.dp,
         ) {
             Icon(
-                imageVector = MiuixIcons.Refresh,
+                imageVector = symbolIcon(MiuixIcons.Symbol.Refresh),
                 contentDescription = stringResource(R.string.schedule_back_to_today),
                 modifier = Modifier.size(19.dp),
                 // 「回到本周」只有离开本周后才可点，才点亮强调色；在本周内保持常规灰
@@ -110,7 +112,7 @@ fun ScheduleHeader(
 
         IconButton(onClick = onPrev, minWidth = 30.dp, minHeight = 30.dp, cornerRadius = 50.dp) {
             Icon(
-                imageVector = MiuixIcons.ChevronBackward,
+                imageVector = symbolIcon(MiuixIcons.Symbol.ChevronBackward),
                 contentDescription = stringResource(R.string.schedule_prev_week),
                 modifier = Modifier.size(19.dp),
                 tint = muted,
@@ -142,7 +144,7 @@ fun ScheduleHeader(
         }
         IconButton(onClick = onNext, minWidth = 30.dp, minHeight = 30.dp, cornerRadius = 50.dp) {
             Icon(
-                imageVector = MiuixIcons.ChevronForward,
+                imageVector = symbolIcon(MiuixIcons.Symbol.ChevronForward),
                 contentDescription = stringResource(R.string.schedule_next_week),
                 modifier = Modifier.size(19.dp),
                 tint = muted,
@@ -159,7 +161,7 @@ fun ScheduleHeader(
             cornerRadius = 50.dp,
         ) {
             Icon(
-                imageVector = if (state.showingGrid) MiuixIcons.ListView else MiuixIcons.GridView,
+                imageVector = if (state.showingGrid) symbolIcon(MiuixIcons.Symbol.ListView) else symbolIcon(MiuixIcons.Symbol.GridView),
                 contentDescription = stringResource(
                     if (state.showingGrid) R.string.schedule_switch_to_week else R.string.schedule_switch_to_grid
                 ),
@@ -177,7 +179,7 @@ fun ScheduleHeader(
             cornerRadius = 50.dp,
         ) {
             Icon(
-                imageVector = MiuixIcons.Add,
+                imageVector = symbolIcon(MiuixIcons.Symbol.Add),
                 contentDescription = "添加课程",
                 modifier = Modifier.size(19.dp),
                 tint = muted,

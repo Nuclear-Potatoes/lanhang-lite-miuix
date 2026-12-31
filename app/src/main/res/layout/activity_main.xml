@@ -16,6 +16,12 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
 
+    <!--
+      第 187 轮：内容区仍是普通 FrameLayout（Fragment 的恢复时序依赖它同步存在，不能搬进 Compose），
+      底边约束由 [com.lanhang.miuix.ui.MainActivity] 按底栏形态切换：
+        · 贴边底栏 → 到 shellBottomNav 顶部（老观感，内容不会钻到导航栏下面）；
+        · 悬浮底栏 → 到 parent 底（内容铺到屏幕底，胶囊浮在内容之上，液态档才有东西可折射）。
+    -->
     <FrameLayout
         android:id="@+id/fragmentContainer"
         android:layout_width="0dp"
@@ -34,14 +40,17 @@
         app:layout_constraintStart_toStartOf="parent" />
 
     <!-- 全屏 overlay 宿主：Miuix 的 OverlayDialog 需要有 MiuixPopupHost 才渲染，
-         放在外壳最上层才能让遮罩盖住顶栏/底栏（放在页面里只盖内容区）。 -->
+         放在外壳最上层才能让遮罩盖住顶栏/底栏（放在页面里只盖内容区）。
+         第 187 轮：底边从「底栏顶部」改到屏幕底 —— 这个 ComposeView 里还挂着一层
+         「内容录制」节点（见 ui/shell/ContentBackdrop.kt），录制层必须覆盖到屏幕底，
+         悬浮胶囊采样的那一小块才不会取到图层边缘的重复像素。 -->
     <androidx.compose.ui.platform.ComposeView
         android:id="@+id/shellOverlay"
         android:layout_width="0dp"
         android:layout_height="0dp"
         android:clickable="false"
         android:focusable="false"
-        app:layout_constraintBottom_toTopOf="@id/shellBottomNav"
+        app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />

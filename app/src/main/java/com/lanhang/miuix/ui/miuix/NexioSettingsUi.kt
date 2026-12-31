@@ -46,8 +46,8 @@ import com.lanhang.miuix.ui.miuix.g2.ContinuousRoundedRectangle
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
-import top.yukonga.miuix.kmp.icon.extended.Search
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlinx.coroutines.launch
 
@@ -123,7 +123,7 @@ internal fun NexioSettingSearchBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = MiuixIcons.Search,
+            imageVector = symbolIcon(MiuixIcons.Symbol.Search),
             contentDescription = null,
             tint = colors.onSurfaceVariantSummary,
             modifier = Modifier.size(20.dp),
@@ -450,7 +450,7 @@ internal fun NexioUpdateHeroCardContent(
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
                 Icon(
-                    imageVector = MiuixIcons.ChevronForward,
+                    imageVector = symbolIcon(MiuixIcons.Symbol.ChevronForward),
                     contentDescription = null,
                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.size(18.dp),

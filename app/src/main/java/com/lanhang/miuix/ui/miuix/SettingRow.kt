@@ -20,7 +20,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -100,7 +100,7 @@ internal fun SettingRow(
             onClick != null -> {
                 Spacer(Modifier.width(8.dp))
                 Icon(
-                    imageVector = MiuixIcons.ChevronForward,
+                    imageVector = symbolIcon(MiuixIcons.Symbol.ChevronForward),
                     contentDescription = null,
                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.size(20.dp),

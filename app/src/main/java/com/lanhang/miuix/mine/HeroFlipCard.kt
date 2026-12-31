@@ -1,5 +1,7 @@
 package com.lanhang.miuix.mine
 
+import com.lanhang.miuix.ui.miuix.symbolIcon
+
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -55,7 +57,7 @@ import com.lanhang.miuix.ui.miuix.g2.ContinuousRoundedRectangle
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.PI
 import kotlin.math.roundToInt
@@ -400,7 +402,7 @@ fun HeroChangelogBackContent(
             )
             Spacer(Modifier.width(8.dp))
             Icon(
-                imageVector = MiuixIcons.ChevronForward,
+                imageVector = symbolIcon(MiuixIcons.Symbol.ChevronForward),
                 contentDescription = null,
                 tint = MiuixTheme.colorScheme.primary,
                 modifier = Modifier.size(18.dp),

@@ -92,6 +92,10 @@ object ScheduleRepository {
         // 手动课程名也要进这张表。否则它会落到 [CourseColors.fallback] 的 hash 兜底色相上，
         // 跟某门教务课撞成同一个颜色 —— 手动课和教务课在同一张网格里，撞色就分不清了。
         runCatching { ManualCourseStore.usedNames() }.getOrDefault(emptyList()).forEach { names.add(it) }
+        // 第 176 轮：日程名同样并入。它们也画在同一张网格里（ScheduleEventStore.toCourseItem），
+        // 之前漏了这一步，日程全走 hash 兜底色相，两条日程之间、日程与课程之间都会撞色。
+        runCatching { ScheduleEventStore.all().map { it.name.trim() } }.getOrDefault(emptyList())
+            .forEach { if (it.isNotEmpty()) names.add(it) }
         return names.toList()
     }
 

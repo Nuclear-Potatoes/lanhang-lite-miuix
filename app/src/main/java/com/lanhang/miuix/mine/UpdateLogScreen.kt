@@ -1,5 +1,7 @@
 package com.lanhang.miuix.mine
 
+import com.lanhang.miuix.ui.miuix.symbolIcon
+
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,7 +30,7 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -79,7 +81,7 @@ fun UpdateLogScreen() {
                             )
                             Spacer(Modifier.size(8.dp))
                             Icon(
-                                imageVector = MiuixIcons.ChevronForward,
+                                imageVector = symbolIcon(MiuixIcons.Symbol.ChevronForward),
                                 contentDescription = null,
                                 tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 modifier = Modifier
@@ -131,6 +133,17 @@ internal fun latestChangelogDate(): String =
 
 /** 与 VERSION.md 同步的最近若干版本要点（中文） */
 private val ChineseEntries = listOf(
+    LogEntry(
+        version = "v2.0.0 (98)",
+        date = "2026-12-31",
+        items = listOf(
+            "祝大家2027年新年快乐！",
+            "新增悬浮底栏：四个图标等宽排在同一块胶囊里，四档材质完全同步，外观页可切换",
+            "液态玻璃底栏做成真折射：内容实时录入胶囊，滑块与底栏图标都参与折射",
+            "课表页整体抬升，非周视图不再被悬浮底栏挡住最后一节课",
+            "外观页二级菜单为液态玻璃浮层，展开与收起参数对齐 Nexio 课程表",
+        ),
+    ),
     LogEntry(
         version = "v1.7.0 (94)",
         date = "2026-12-29",
@@ -189,6 +202,17 @@ private val ChineseEntries = listOf(
 )
 
 private val EnglishEntries = listOf(
+    LogEntry(
+        version = "v2.0.0 (98)",
+        date = "2026-12-31",
+        items = listOf(
+            "Happy New Year 2027!",
+            "New floating bottom bar: four tabs share one capsule with all four materials in sync, switchable in Appearance",
+            "Real refraction for the liquid glass bar: content is captured live and both the thumb and tab icons refract",
+            "The schedule page is lifted so the floating bar no longer covers the last period",
+            "Appearance submenus are liquid glass overlays with expand and collapse tuned to Nexio",
+        ),
+    ),
     LogEntry(
         version = "v1.7.0 (94)",
         date = "2026-12-29",

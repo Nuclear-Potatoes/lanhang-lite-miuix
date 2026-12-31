@@ -109,6 +109,10 @@ class ScheduleFragment : Fragment() {
         // 传 animated = false：这时视图正在被拆，不该再播退场动画。
         hideManualCourseEditor(animated = false)
         hideCourseDetailOverlay(animated = false)
+        // 第 176 轮：视图销毁时把详情背景的复用缓冲一起丢掉（一整屏 ARGB_8888 ≈ 13MB）
+        courseDetailBackdropBuffer = null
+        scrollAnimator?.cancel()
+        scrollAnimator = null
         super.onDestroyView()
     }
 
@@ -201,6 +205,53 @@ class ScheduleFragment : Fragment() {
         // 屏幕闪一下空态提示（第十一轮排查时在 logcat 里看到的那次 renderGrid: 无数据）
         loadCacheOrRefresh()
         applyThemeStyle()
+        applyBottomBarInset()
+    }
+
+    /**
+     * 第 187 轮（用户：「把课表页向上抬升，防止悬浮底栏遮挡课表」；随后补充
+     * 「周视图等可以通过滚动展示内容的页面可以不做抬升处理，但是非周视图课表必须做抬升处理」）。
+     *
+     * 悬浮底栏下内容铺到屏幕底（液态玻璃要折射背后的内容），胶囊会压住课表最下面一截。
+     * 两种视图分开处理：
+     *
+     * · **网格视图**（非周视图）：自绘网格行高按可用高度均分、不能靠滚动躲开，
+     *   所以直接把容器整体上抬 —— 加等高的底部外边距，可用高度变矮，
+     *   网格按新高度排行高，最后一节课自然落在胶囊之上；
+     * · **周视图**：本身就是可滚动的列表，不抬升；只给滚动容器补等高的底部 padding
+     *   （并放开 `clipToPadding`），最后一天可以再往下滚这一截，完整露出来。
+     *
+     * 贴边底栏时 [com.lanhang.miuix.ui.shell.BottomBarInset.extra] 为 0，两处都回到原状。
+     */
+    fun applyBottomBarInset() {
+        val v = view ?: return
+        val density = resources.displayMetrics.density
+        val extraPx = (com.lanhang.miuix.ui.shell.BottomBarInset.extra.value * density).toInt()
+
+        // ① 网格视图：抬升（layout 里原有 2dp 下外边距，保留）
+        v.findViewById<View>(R.id.contentGrid)?.let { pager ->
+            val lp = pager.layoutParams as? android.view.ViewGroup.MarginLayoutParams
+            if (lp != null) {
+                val want = (2 * density).toInt() + extraPx
+                if (lp.bottomMargin != want) {
+                    lp.bottomMargin = want
+                    pager.layoutParams = lp
+                }
+            }
+        }
+
+        // ② 周视图：不抬升，只补滚动余量
+        v.findViewById<androidx.core.widget.NestedScrollView>(R.id.weekScroll)?.let { scroll ->
+            scroll.clipToPadding = false
+            if (scroll.paddingBottom != extraPx) {
+                scroll.setPadding(
+                    scroll.paddingLeft,
+                    scroll.paddingTop,
+                    scroll.paddingRight,
+                    extraPx,
+                )
+            }
+        }
     }
 
     /**
@@ -296,11 +347,25 @@ class ScheduleFragment : Fragment() {
     private var courseDetailCloseBase: androidx.compose.runtime.MutableState<CourseDetailCloseBase>? = null
     /** 展开瞬间量到的合法源矩形，收起时若 anchor 已重建则用它与原位置交接 */
     private var courseDetailOpenSrcRect: androidx.compose.ui.geometry.Rect? = null
-    private var courseDetailBackdropAnim: android.animation.ValueAnimator? = null
     private var courseDetailAnchor: View? = null
     /** 文档 §3.4 liveSourceAnchor：收起前用实时 anchor 矩形回查落点，避免滚动后收错位置 */
     private var courseDetailSrcRect: androidx.compose.runtime.MutableState<androidx.compose.ui.geometry.Rect>? = null
-    private var courseDetailBlurView: android.view.View? = null
+    /**
+     * 第 173 轮：背景层改成「清晰快照 + 逐帧 RenderEffect 模糊」，对齐 Nexio
+     * `CourseScheduleAppMainContent.kt:268-311`（半径 0 → 16dp 真在长，不是淡入一张糊死的图）。
+     * [courseDetailBackdropLayer] 是不透明容器（快照缩小后四周缝隙用自己的底色兜住），
+     * [courseDetailBackdropImage] 才是承载快照、逐帧改模糊半径与缩放的那一层。
+     */
+    private var courseDetailBackdropLayer: android.view.View? = null
+    private var courseDetailBackdropImage: android.widget.ImageView? = null
+    /**
+     * 第 176 轮：详情背景快照的复用缓冲。
+     * 每次打开都新分配一整屏 ARGB_8888（1220×2656 ≈ 13MB）会造成内存抖动、也把 GC 压力
+     * 压在动画起手那一帧上；这里按尺寸复用同一张位图，尺寸变了才重建。
+     * 旧图**不主动 recycle** —— 硬件纹理可能还在引用它，交给 GC 更安全。
+     * 视图销毁时（onDestroyView）置空释放。
+     */
+    private var courseDetailBackdropBuffer: android.graphics.Bitmap? = null
     private var courseDetailAnim: android.animation.ValueAnimator? = null
     private var courseDetailClosing = false
 
@@ -370,6 +435,9 @@ class ScheduleFragment : Fragment() {
 
     private fun showManualCourseEditor() {
         if (manualCourseOverlay != null || manualCourseClosing) return
+        // 第 177 轮：详情浮层的「编辑 / +」是用 view.post 再调进这里的，
+        // 两帧内 Fragment 可能已 detach，requireActivity() 会抛 IllegalStateException
+        if (!isAdded) return
         // 第 131 轮：挂到 Activity 内容根，覆盖层连同全局底栏一起盖住，不再被底栏压在表单上
         val host = requireActivity().findViewById<android.view.ViewGroup>(android.R.id.content)
             ?: (view as? android.view.ViewGroup) ?: return
@@ -1040,6 +1108,12 @@ class ScheduleFragment : Fragment() {
                     }
                 }
                 updateWeekPill()
+                // 第 178 轮：刷新可能带回新课名（新学期 / 补选课）。配色表是按「名字排序均分色相」
+                // 一次算好的，不重建的话新课只能走 CourseColors.fallback 的 hash 兜底色相，
+                // 既可能跟既有课程撞色，也会出现「同一屏里两套配色规则」。这里连同本地的
+                // 「课名 -> 颜色」缓存一起清掉再重画。
+                CourseColors.invalidate()
+                courseColorMap.clear()
                 renderAll()
                 // 上课提醒窗口是「今天起 7 天」，跨周那一段只认 schedule_w{N}.json。
                 // 把本周和下一周补齐（缺哪周拉哪周），再重排一次闹钟 ——
@@ -1180,7 +1254,12 @@ class ScheduleFragment : Fragment() {
             try {
                 val resp = withContext(Dispatchers.IO) { ScheduleRepository.refresh(week) }
                 resp.data?.let { weekData[week] = it }
-                if (currentWeek == week) renderAll()
+                if (currentWeek == week) {
+                    // 第 178 轮：补拉到的这一周可能带着没见过的课程名，配色表同样要重建
+                    CourseColors.invalidate()
+                    courseColorMap.clear()
+                    renderAll()
+                }
                 // 补拉到的这一周可能正是提醒窗口要用的（当前周 / 下一周），立刻对一次账
                 context?.let { ClassReminder.rearm(it) }
             } catch (_: Exception) {
@@ -1356,6 +1435,8 @@ class ScheduleFragment : Fragment() {
      */
     fun onTabSelected() {
         if (!isAdded || view == null || !::contentGrid.isInitialized) return
+        // 底栏形态可能在别处被改过（设置 → 外观），切回课表时对齐一次底部留白
+        applyBottomBarInset()
         // 每次切回课表都悄悄拉一次最新课表（用户 2026-11-15 第八十三轮要求）
         autoRefresh()
         // 第六十五轮第 2 条：从现在起 500ms 内算「顶栏还在动」的过渡窗口，
@@ -1654,20 +1735,6 @@ class ScheduleFragment : Fragment() {
         parent.addView(view)
     }
 
-    /** 课表背景模糊（API 31+；低版本只压暗不模糊）；第 133 轮改为一次性开关，不再逐帧重建 */
-    private fun blurSchedule(on: Boolean) {
-        if (android.os.Build.VERSION.SDK_INT < 31 || !::swipeRefresh.isInitialized) return
-        val px = if (on) 18f else 0f
-        // View 只有 setRenderEffect 没有 getter，Kotlin 属性语法不可用，必须直接调方法
-        swipeRefresh.setRenderEffect(
-            if (px > 0.5f) {
-                android.graphics.RenderEffect.createBlurEffect(px, px, android.graphics.Shader.TileMode.CLAMP)
-            } else {
-                null
-            }
-        )
-    }
-
     /**
      * 第 130 轮：课程详情「共享元素原地放大展开」浮层（取代原 Miuix 对话框）。
      *
@@ -1702,13 +1769,18 @@ class ScheduleFragment : Fragment() {
         retry: Boolean = true,
     ) {
         if (courseDetailOverlay != null || courseDetailClosing || manualCourseOverlay != null) return
+        // 第 177 轮：`requireActivity()` 在 Fragment 已 detach 时会抛 IllegalStateException，
+        // 而本方法有「32ms 后重试」「host.post 两帧后起播」两条延迟入口，必须自己判一次
+        if (!isAdded) return
         val host = requireActivity().findViewById<android.view.ViewGroup>(android.R.id.content)
             ?: (view as? android.view.ViewGroup) ?: return
         // 与 overlay 的 containerSize 同为 px，不能除以 density（否则起点被算到右上角）
         val src = courseDetailAnchorRect(anchor, host)
         if (src == null) {
             if (retry) {
-                anchor.postDelayed({ showCourseDetailOverlay(ci, anchor, anchorRadiusDp, retry = false) }, 32L)
+                anchor.postDelayed({
+                    if (isAdded) showCourseDetailOverlay(ci, anchor, anchorRadiusDp, retry = false)
+                }, 32L)
             }
             return
         }
@@ -1747,22 +1819,38 @@ class ScheduleFragment : Fragment() {
         courseDetailSrcRect = srcState
         courseDetailOpenSrcRect = src
         courseDetailAnchor = anchor
-        // 截整个 host（Activity content 根），与 overlay 同坐标系；
-        // 作为独立 View 层常驻，杜绝 Compose 重组造成的快照丢失/重影叠加。
-        // alpha 从 0 起，与卡片形变共用同一时钟渐入，绝不整页一帧跳模糊。
-        val blurred = captureBlurredSchedule(host)
-        val blurView = if (blurred != null) {
+        // 第 173 轮：背景处理对齐 Nexio `CourseScheduleAppMainContent.kt:268-311` ——
+        // 不再淡入一张预先糊死的静态图，而是**清晰快照 + 逐帧 RenderEffect 模糊半径**：
+        // 0 → 16dp（`HostNavigationState.DETAIL_BACKDROP_BLUR_DP`），展开 QuartOut / 收起 CubicOut，
+        // 时长 540 / 320ms，与卡片几何共用同一条时钟。另按用户口述补一层整体缩放（1 → 0.96）。
+        // API 31 以下没有 RenderEffect，退回旧的「静态模糊图 + alpha 渐入」。
+        val blurSupported = android.os.Build.VERSION.SDK_INT >= 31
+        // API 31+ 走「复用缓冲 + 逐帧 RenderEffect」，低版本仍用一次性预糊快照
+        val backdropBitmap = if (blurSupported) captureBackdropSnapshot(host) else captureBlurredSchedule(host)
+        val backdropImage = if (backdropBitmap != null) {
             android.widget.ImageView(requireContext()).apply {
                 scaleType = android.widget.ImageView.ScaleType.FIT_XY
-                setImageBitmap(blurred)
-                alpha = 0f
+                setImageBitmap(backdropBitmap)
             }
         } else null
+        // 快照缩到 0.96 后四周会露出底层，垫一层不透明页面底色：
+        // 缝隙里看到的是底色（配合压暗遮罩），而不是一圈清晰的课表边缘
+        val backdropLayer = android.widget.FrameLayout(requireContext()).apply {
+            setBackgroundColor(
+                androidx.core.content.ContextCompat.getColor(requireContext(), R.color.page_bg)
+            )
+            // 高版本靠半径从 0 起，常驻不透明；低版本只能做整层 alpha 渐入
+            alpha = if (blurSupported) 1f else 0f
+            if (backdropImage != null) {
+                addView(backdropImage, FrameLayout.LayoutParams(-1, -1))
+            }
+        }
         val scrim = View(requireContext()).apply {
             setBackgroundColor(android.graphics.Color.BLACK)
             alpha = 0f
         }
-        courseDetailBlurView = blurView
+        courseDetailBackdropLayer = backdropLayer
+        courseDetailBackdropImage = backdropImage
         courseDetailScrim = scrim
 
         val overlay = androidx.compose.ui.platform.ComposeView(requireContext())
@@ -1824,7 +1912,7 @@ class ScheduleFragment : Fragment() {
             android.view.ViewGroup.LayoutParams.MATCH_PARENT,
             android.view.ViewGroup.LayoutParams.MATCH_PARENT,
         )
-        blurView?.let { host.addView(it, lp) }
+        host.addView(backdropLayer, lp)
         host.addView(scrim, lp)
         host.addView(overlay, lp)
         courseDetailOverlay = overlay
@@ -1834,7 +1922,9 @@ class ScheduleFragment : Fragment() {
         // 再从这一帧起跑单一时钟，杜绝点击瞬间整页闪一下。
         host.post {
             host.post {
-                if (courseDetailOverlay === overlay && !courseDetailClosing) {
+                // 第 177 轮：两帧内 Activity 可能已经重建（旋转 / 系统回收），
+                // 这时 startCourseDetailClock 里的 resources 访问会抛 IllegalStateException
+                if (isAdded && courseDetailOverlay === overlay && !courseDetailClosing) {
                     startCourseDetailClock(overlay, progress, toOpen = true)
                 }
             }
@@ -1856,7 +1946,8 @@ class ScheduleFragment : Fragment() {
         val target = if (toOpen) 1f else 0f
         val span = kotlin.math.abs(target - from)
         val motion = com.lanhang.miuix.ui.miuix.NexioMotion
-        // 第 156 轮：展开 340ms / 收起 230ms，与录屏实测 32 / 21 帧一致；打断时按剩余行程等比缩短
+        // 第 173 轮：展开 540ms / 收起 320ms（Nexio MORPH_OPEN_MILLIS / MORPH_EXIT_MILLIS）；
+        // 打断时按剩余行程等比缩短
         val baseMs = if (toOpen) motion.COURSE_MORPH_OPEN_MS else motion.COURSE_MORPH_CLOSE_MS
         val duration = (baseMs * span).toLong().coerceAtLeast(60L)
         val anim = android.animation.ValueAnimator.ofFloat(from, target)
@@ -1866,26 +1957,34 @@ class ScheduleFragment : Fragment() {
             val t = a.animatedValue as Float
             progress.value = t
             val base = courseDetailCloseBase?.value ?: CourseDetailCloseBase(1f, 1f, 1f)
-            // 背景模糊快照 / 压暗遮罩与卡片几何共用同一条 CubicOut 进度，
-            // 展开渐入、收起同步回正，杜绝「卡片还悬着、背景先亮了」的割裂感
-            val bg = courseDetailBackdropProgress(t, closing = !toOpen, base = base)
-            courseDetailBlurView?.alpha = bg
-            courseDetailScrim?.alpha = motion.COURSE_SCRIM_MAX * bg
+            // 背景模糊半径 / 缩放 / 压暗与卡片几何共用同一条进度：
+            // 展开 QuartOut、收起 CubicOut，杜绝「卡片还悬着、背景先亮了」的割裂感
+            applyCourseDetailBackdrop(
+                courseDetailBackdropProgress(t, closing = !toOpen, base = base)
+            )
             if (!toOpen) {
                 // 仅在卡片几何落回源矩形 7% 以内才恢复源卡，与浮层同色交接
                 val p = courseDetailCardProgress(t, closing = true, base = base)
                 if (p <= COURSE_DETAIL_HANDOFF) {
                     courseDetailAnchor?.visibility = View.VISIBLE
+                    // 此时半径已经回落到 1dp 上下、缩放也基本复位，把快照层摘掉，
+                    // 否则刚恢复的源卡会被这张静态快照盖住（低速机上会看到「卡片晚一拍出现」）
+                    courseDetailBackdropLayer?.alpha = 0f
                 }
             }
         }
         anim.addListener(object : android.animation.AnimatorListenerAdapter() {
             override fun onAnimationEnd(animation: android.animation.Animator) {
                 if (courseDetailOverlay !== overlay) return
+                // 只认「当前这条时钟」：被新时钟 cancel 掉的旧动画器不许再动背景
+                if (animation !== courseDetailAnim) return
+                // `cancel()` 同样会回调 onAnimationEnd。展开还没播完就点空白收起时，
+                // 上一条（展开）动画器被 cancel，如果不判「是否真的走到终点」，
+                // 这里会把背景瞬间拉到满糊一帧，再被收起时钟拉回去 —— 表现为「闪一下」。
+                val reached = if (toOpen) progress.value >= 1f else progress.value <= 0f
                 if (toOpen) {
-                    courseDetailBlurView?.alpha = 1f
-                    courseDetailScrim?.alpha = motion.COURSE_SCRIM_MAX
-                } else {
+                    if (reached) applyCourseDetailBackdrop(1f)
+                } else if (reached) {
                     cleanupCourseDetailOverlay(overlay)
                 }
             }
@@ -1895,8 +1994,72 @@ class ScheduleFragment : Fragment() {
     }
 
     /**
-     * 一次性截取课表并模糊成静态快照（0.5 降采样 + BlurMaskFilter）。
-     * 动画全程只改这张快照的 alpha，不再逐帧重建整屏 RenderEffect —— 帧率关键。
+     * 第 173 轮：背景逐帧状态，口径与 Nexio 一致。
+     *
+     * - API 31+：`courseDetailBackdropImage` 的 RenderEffect 模糊半径 = 16dp × bg
+     *   （Nexio 是 `BlurEffect(null, blurDp.toPx(), blurDp.toPx(), TileMode.Clamp)`），
+     *   同一进度再叠一层整体缩放 1 → 0.96；
+     * - 低版本：只能给整张预糊快照做 alpha 渐入；
+     * - 压暗遮罩两条路径共用。
+     */
+    private fun applyCourseDetailBackdrop(bg: Float) {
+        val motion = com.lanhang.miuix.ui.miuix.NexioMotion
+        courseDetailScrim?.alpha = motion.COURSE_SCRIM_MAX * bg
+        val image = courseDetailBackdropImage
+        if (image != null && android.os.Build.VERSION.SDK_INT >= 31) {
+            val radius = motion.COURSE_BLUR_DP * resources.displayMetrics.density * bg
+            image.setRenderEffect(
+                if (radius > 0.05f) {
+                    android.graphics.RenderEffect.createBlurEffect(
+                        radius, radius, android.graphics.Shader.TileMode.CLAMP
+                    )
+                } else {
+                    null
+                }
+            )
+            val scale = 1f - (1f - motion.COURSE_BACKDROP_SCALE) * bg
+            image.scaleX = scale
+            image.scaleY = scale
+        } else {
+            courseDetailBackdropLayer?.alpha = bg
+        }
+    }
+
+    /**
+     * 第 176 轮：详情背景的**复用**快照。
+     *
+     * 与 [captureSnapshot] 的区别只有两点：位图按尺寸复用（避免每次打开新分配 13MB），
+     * 以及复用前先用页面底色擦一遍（同尺寸复用时不能残留上一屏的像素）。
+     * 绘制内容与 [captureSnapshot] 完全一致，都是 `host.draw`。
+     */
+    private fun captureBackdropSnapshot(host: View): android.graphics.Bitmap? {
+        val w = host.width
+        val h = host.height
+        if (w <= 0 || h <= 0) return null
+        return try {
+            val cached = courseDetailBackdropBuffer
+            val bmp = if (cached != null && !cached.isRecycled &&
+                cached.width == w && cached.height == h
+            ) {
+                cached
+            } else {
+                android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+                    .also { courseDetailBackdropBuffer = it }
+            }
+            val canvas = android.graphics.Canvas(bmp)
+            canvas.drawColor(
+                androidx.core.content.ContextCompat.getColor(requireContext(), R.color.page_bg)
+            )
+            host.draw(canvas)
+            bmp
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /**
+     * API 31 以下的退路：一次性截取课表并模糊成静态快照（0.5 降采样 + BlurMaskFilter），
+     * 动画全程只改这张快照的 alpha。高版本走 [captureBackdropSnapshot] + RenderEffect。
      */
     private fun captureBlurredSchedule(host: View): android.graphics.Bitmap? {
         val w = host.width
@@ -1950,14 +2113,18 @@ class ScheduleFragment : Fragment() {
 
     /** 退出形变结束后摘除浮层并恢复背景 */
     private fun cleanupCourseDetailOverlay(overlay: android.view.View) {
-        courseDetailAnim?.cancel()
+        // 先把字段摘空再 cancel：cancel() 会同步回调 onAnimationEnd，
+        // 监听器里的 `animation===courseDetailAnim` 判据据此不再命中，避免清理过程自我递归
+        val anim = courseDetailAnim
         courseDetailAnim = null
-        courseDetailBackdropAnim?.cancel()
-        courseDetailBackdropAnim = null
+        anim?.cancel()
         (overlay.parent as? android.view.ViewGroup)?.removeView(overlay)
-        courseDetailBlurView?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
+        courseDetailBackdropLayer?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
         courseDetailScrim?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
-        courseDetailBlurView = null
+        courseDetailBackdropLayer = null
+        // 注意：View.setRenderEffect 是 API 31 才有的方法，低版本调用会 NoSuchMethodError，
+        // 所以这里不主动清 RenderEffect —— 图片层整棵被摘掉即可
+        courseDetailBackdropImage = null
         courseDetailScrim = null
         if (courseDetailOverlay === overlay) courseDetailOverlay = null
         courseDetailProgress = null
@@ -1994,7 +2161,10 @@ class ScheduleFragment : Fragment() {
             // 绝不把 (0,0,0,0) 送进形变造成「从左上角退出」
             val anchor = courseDetailAnchor
             val srcState = courseDetailSrcRect
-            val host = requireActivity().findViewById<android.view.ViewGroup>(android.R.id.content)
+            // 第 177 轮：detach 后 requireActivity() 会抛异常；这里只是量落点，取不到就退回展开时的源矩形
+            val host = if (isAdded) {
+                requireActivity().findViewById<android.view.ViewGroup>(android.R.id.content)
+            } else null
             val live = if (anchor != null && host != null) courseDetailAnchorRect(anchor, host) else null
             if (srcState != null) {
                 srcState.value = live ?: courseDetailOpenSrcRect ?: srcState.value

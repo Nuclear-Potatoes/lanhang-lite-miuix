@@ -7,9 +7,11 @@ import android.widget.Toast
 import android.view.View
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowCompat
@@ -28,6 +30,9 @@ import com.lanhang.miuix.session.Session
 import com.lanhang.miuix.settings.MyAvatarGuard
 import com.lanhang.miuix.ui.miuix.LanhangMiuixTheme
 import com.lanhang.miuix.ui.miuix.isNightMode
+import com.lanhang.miuix.ui.shell.BottomBarStyle
+import com.lanhang.miuix.ui.shell.BottomBarStyleStore
+import com.lanhang.miuix.ui.shell.ContentBackdropRecorder
 import com.lanhang.miuix.ui.shell.LanhangBottomBar
 import com.lanhang.miuix.ui.shell.LanhangTopBar
 import com.lanhang.miuix.ui.shell.ScrollToTop
@@ -94,6 +99,14 @@ class MainActivity : AppCompatActivity() {
     private val nightMode: Boolean
         get() = com.lanhang.miuix.ui.miuix.ThemeState.isDark
 
+    /**
+     * 第 187 轮：内容层的实时录制层（见 [ContentBackdropRecorder]）。
+     *
+     * 只有液态玻璃档才需要它 —— 悬浮胶囊的 `drawBackdrop` 从这一层采样做 vibrancy / blur / lens，
+     * 柔光 / 磨砂 / 实色档底栏走自绘光晕与实色，不读它（值可能仍是上一次的图层，但没人采样）。
+     */
+    private var shellBackdrop by mutableStateOf<com.kyant.backdrop.Backdrop?>(null)
+
     /** 重建（旋转/夜间模式 recreate）时恢复选中 Tab，且不播放入场动画 */
     private var restoring = false
 
@@ -155,18 +168,27 @@ class MainActivity : AppCompatActivity() {
                     )
             }
         }
-        // 全屏 overlay：只负责渲染 Miuix OverlayDialog（评论 / 发表 / 我的评论）。
+        // 全屏 overlay：渲染 Miuix OverlayDialog（评论 / 发表 / 我的评论），
+        // 并顺带承载「内容层录制」节点（液态玻璃底栏要折射内容，见 ContentBackdropRecorder）。
         binding.shellOverlay.setContent {
             LanhangMiuixTheme(darkTheme = nightMode) {
+                ContentBackdropRecorder(
+                    host = binding.fragmentContainer,
+                    onBackdrop = { if (shellBackdrop !== it) shellBackdrop = it },
+                )
                 MiuixPopupHost()
             }
         }
         binding.shellBottomNav.setContent {
             LanhangMiuixTheme(darkTheme = nightMode) {
+                // 底栏形态决定内容区底边落在哪里（贴边 → 让到导航栏上方；悬浮 → 铺到屏幕底）
+                val style = BottomBarStyleStore.style
+                LaunchedEffect(style) { applyShellContentBounds(style) }
                 LanhangBottomBar(
                     selectedIndex = shell.tab,
                     onSelect = { switchTab(it) },
                     onScrollTop = { onTabDoubleTap(it) },
+                    backdrop = shellBackdrop,
                 )
             }
         }
@@ -183,6 +205,34 @@ class MainActivity : AppCompatActivity() {
             }
             ViewCompat.onApplyWindowInsets(view, insets)
         }
+    }
+
+    /**
+     * 第 187 轮：内容区底边按底栏形态落位。
+     *
+     * - 贴边底栏：底边停在 `shellBottomNav` 顶部，内容和以前一样不会钻到导航栏下面；
+     * - 悬浮底栏：底边落到 parent 底，内容铺满到屏幕底、胶囊浮在内容之上 ——
+     *   这是液态玻璃能折射内容的结构前提（底栏背后必须有东西）。
+     *
+     * 只改约束、不动 View 层级，所以 Fragment 的挂载时序、恢复时序都不受影响。
+     */
+    private fun applyShellContentBounds(style: BottomBarStyle) {
+        val lp = binding.fragmentContainer.layoutParams as? ConstraintLayout.LayoutParams ?: return
+        val floating = style == BottomBarStyle.Floating
+        val unset = ConstraintLayout.LayoutParams.UNSET
+        if (floating) {
+            if (lp.bottomToBottom == ConstraintLayout.LayoutParams.PARENT_ID && lp.bottomToTop == unset) return
+            lp.bottomToTop = unset
+            lp.bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID
+        } else {
+            if (lp.bottomToTop == R.id.shellBottomNav && lp.bottomToBottom == unset) return
+            lp.bottomToBottom = unset
+            lp.bottomToTop = R.id.shellBottomNav
+        }
+        binding.fragmentContainer.layoutParams = lp
+        binding.root.requestLayout()
+        // 课表页的两个滚动容器要按新的遮挡高度补底部 padding（它不在 Compose 树里，得直接喊）
+        (scheduleFragment as? ScheduleFragment)?.applyBottomBarInset()
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {

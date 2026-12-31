@@ -283,6 +283,14 @@ fun ContactsScreen(
                     key = path.toList(),
                     pageBackground = colorResource(R.color.page_bg),
                     depthOf = { k -> (k as List<*>).size },
+                    // 第 182 轮：通讯录逐级下钻接预测性返回，手势跟手回放上一级。
+                    // 只在「有上级目录」时接管；搜索态（query 非空但 path 为空）仍归上面的
+                    // BackHandler —— 那种返回没有页面转场，交给栈会出现「手势动了但不换页」。
+                    onBack = if (path.isNotEmpty() && state.query.isBlank()) {
+                        ({ state.backOnce() })
+                    } else {
+                        null
+                    },
                 ) { stackKey: Any ->
                     val stack = stackKey as List<Department>
                     val current = stack.lastOrNull()

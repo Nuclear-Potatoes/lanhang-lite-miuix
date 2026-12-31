@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import android.os.Handler
 import android.os.Looper
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -193,6 +194,81 @@ object UserInfoCache {
                 }
             }
         } catch (_: Exception) {
+        }
+    }
+
+    // ---- 第 184 轮：UI 侧的「自动补拉」----
+    //
+    // 用户报「工作圈的头像和姓名有时候加载不出来，只显示为用户」。
+    // 根因：姓名/头像只在 `load()`/`loadPage()` 那一次 `resolve()` 里拿；
+    // 那一次网络抖动、或者某一批 id 没被服务端返回，这些人在**本次进入页面期间就永远**
+    // 显示成「用户」占位 —— 除非用户下拉刷新或滚出新的一页。
+    //
+    // 现在渲染侧只要发现「这个人还没有资料」，就调 [ensure]，由这里在后台补齐：
+    //  · 每个 id 有 20s 冷却，返回值里没带的 id 也会在冷却后重试一次，不会每帧发请求；
+    //  · 同一时刻只跑一个补拉协程（`pumping`），攒到的 id 合并成批，避免并发打爆 /staffs/batch；
+    //  · 补到资料后 `merge()` 会 `bump()`，Compose 读 `revision` 的地方自动重绘。
+
+    private val pendingIds = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+    private val lastTryAt = ConcurrentHashMap<String, Long>()
+    private val pumping = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val io = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + Dispatchers.IO,
+    )
+
+    /** 单个 id 两次补拉的冷却时间：失败/服务端没返回的人不会立刻被反复请求 */
+    private const val ENSURE_COOLDOWN_MS = 20_000L
+
+    /** 一次补拉最多带多少个 id（/staffs/batch 的批大小照旧） */
+    private const val ENSURE_BATCH = 20
+
+    /**
+     * 渲染侧调用：这些 id 还没资料就排队后台补拉。**非阻塞、可每帧调用**。
+     */
+    fun ensure(ids: Collection<String>) {
+        if (BuildConfig.DEMO) return
+        if (ids.isEmpty()) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        var queued = false
+        ids.forEach { id ->
+            if (id.isBlank() || fetched.contains(id)) return@forEach
+            val last = lastTryAt[id] ?: 0L
+            if (now - last < ENSURE_COOLDOWN_MS) return@forEach
+            lastTryAt[id] = now
+            if (pendingIds.add(id)) queued = true
+        }
+        if (!queued) return
+        pump()
+    }
+
+    private fun pump() {
+        if (!pumping.compareAndSet(false, true)) return
+        io.launch {
+            try {
+                while (true) {
+                    val batch = pendingIds.toList().take(ENSURE_BATCH)
+                    if (batch.isEmpty()) break
+                    batch.forEach { pendingIds.remove(it) }
+                    val fetchedNow = runCatching { RceApi.staffsBatch(batch) }
+                    fetchedNow.onFailure { e ->
+                        android.util.Log.w("UserInfoCache", "资料补拉失败 size=${batch.size}: ${e.message}")
+                    }
+                    val data = fetchedNow.getOrNull()?.data.orEmpty()
+                    if (data.isEmpty()) {
+                        android.util.Log.d(
+                            "UserInfoCache",
+                            "资料补拉无数据 size=${batch.size} ids=${batch.first()}…",
+                        )
+                    }
+                    data.forEach { brief ->
+                        val id = brief.id?.takeIf { it.isNotEmpty() } ?: return@forEach
+                        merge(id, brief)
+                        fetched.add(id)
+                    }
+                }
+            } finally {
+                pumping.set(false)
+            }
         }
     }
 }

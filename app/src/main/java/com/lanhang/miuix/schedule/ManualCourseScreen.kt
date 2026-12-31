@@ -1,5 +1,6 @@
 package com.lanhang.miuix.schedule
 
+import com.lanhang.miuix.ui.miuix.symbolIcon
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -82,8 +83,8 @@ import com.kyant.backdrop.effects.blur as glassBlur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.icon.extended.Ok
+import top.yukonga.miuix.kmp.icon.symbol.Close
+import top.yukonga.miuix.kmp.icon.symbol.Ok
 import androidx.compose.ui.platform.LocalDensity
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -192,7 +193,6 @@ fun ManualCoursePage(
         onDispose { ManualCourseNav.onBack = null }
     }
 
-    val revealCounter = remember { com.lanhang.miuix.ui.miuix.RevealIndexCounter() }
     val cardsVisible = !ManualCourseNav.closing.value
     // 第 164 轮：按用户要求，添加课程页本体用与二级菜单同款 kyant backdrop 真液态玻璃
     // （vibrancy + 低模糊 + lens(6dp,36dp) 折射），卡片保持实色避免玻璃叠玻璃、文字重叠；
@@ -208,9 +208,9 @@ fun ManualCoursePage(
         isDark = isDark,
     )
     // 第 161/162 轮：卡片入场按 Nexio CardReveal 依次上浮渐显，退出统一渐隐
-    refreshRevealCounter(revealCounter)
+    // 第 181 轮：卡片序号不再在这里统一分配（转场时新旧两页会互抢 index，
+    // 见 MiuiNavStack 内 pageCounter 的注释），这里只负责退场显隐与宿主 backdrop。
     androidx.compose.runtime.CompositionLocalProvider(
-        com.lanhang.miuix.ui.miuix.LocalRevealIndexCounter provides revealCounter,
         com.lanhang.miuix.ui.miuix.LocalRevealVisible provides cardsVisible,
         com.lanhang.miuix.ui.miuix.LocalDialogBackdrop provides backdrop,
     ) {
@@ -292,7 +292,26 @@ fun ManualCoursePage(
                     // 第 165 轮：页面本身透明，直接透出外层弹层的三档真玻璃材质；
                     // 原先写 scheme.background 会把整块玻璃盖成不透明实色。
                     pageBackground = Color.Transparent,
+                    // 第 182 轮：编辑课程 / 编辑日程这两层也接预测性返回（手势跟手退回表单）。
+                    // 非编辑态传 null：那一下返回该关掉整个添加弹层，由宿主处理，
+                    // 不能让容器在这里截胡、播一段「页面没变」的假转场。
+                    onBack = if (editing != null || editingEvent != null) {
+                        ({ ManualCourseNav.onBack?.invoke() })
+                    } else {
+                        null
+                    },
                 ) { page ->
+                // 第 180 轮修「添加课程切到添加日程时长时间空白、也没有动画」：
+                // 卡片入场计数器原来只在外层放了一份，而 AnimatedContent + MiuiNavStack 在转场期间
+                // 会**同时组合新旧两个页面**（旧页退出、新页进入），两个页面互抢同一个 index：
+                // 旧课程页先吃掉 0..5，新日程页就从 6 开始 → 延迟 = 120ms + index×56ms，
+                // 最后一张要 120+11×56 ≈ 736ms 才开始淡入。用户看到的就是「切过去一片空白」。
+                // 现在每个页面实例（page key）各拿一份独立的计数器，并且在本页组合前清零。
+                val pageCounter = remember(page) { com.lanhang.miuix.ui.miuix.RevealIndexCounter() }
+                pageCounter.index = 0
+                androidx.compose.runtime.CompositionLocalProvider(
+                    com.lanhang.miuix.ui.miuix.LocalRevealIndexCounter provides pageCounter,
+                ) {
                 when (page) {
                     is EditPageKey -> {
                         val target = ManualCourseStore.all().firstOrNull { it.id == page.id }
@@ -392,6 +411,7 @@ fun ManualCoursePage(
                             onDeleteAll = deleteAllCourses,
                         )
                     }
+                }
                 }
             }
             }
@@ -543,14 +563,9 @@ private fun ScheduleEventEditor(
     }
     androidx.compose.runtime.SideEffect { onFormState(canSave) { commit() } }
 
-    // 日程颜色由算法自动分配（整学期均分色相），与课程颜色同一套规则
-    val editorContext = androidx.compose.ui.platform.LocalContext.current
-    val autoColor = remember(name) {
-        androidx.compose.ui.graphics.Color(
-            ScheduleStyle.fromTheme(editorContext)
-                .courseFill(ScheduleStyle.courseColor(name.ifBlank { "日程" }))
-        )
-    }
+    // 日程颜色由算法自动分配（整学期均分色相），与课程颜色同一套规则；
+    // 第 174 轮用户要求：这份自动分配的结果不再在表单底部展示，表单里不出现任何颜色行。
+    val hostBackdrop = com.lanhang.miuix.ui.miuix.LocalDialogBackdrop.current
 
     Box(Modifier.fillMaxSize()) {
         Column(
@@ -590,28 +605,6 @@ private fun ScheduleEventEditor(
                     value = REMINDER_OPTIONS.firstOrNull { it.first == reminder }?.second ?: "不提醒",
                     onClick = { sheet = EditorSheet.Reminder },
                 )
-            }
-            SectionCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        "日程颜色",
-                        style = MiuixTheme.textStyles.body2.copy(fontSize = 17.sp),
-                        fontWeight = FontWeight.Medium,
-                        color = scheme.onSurface,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Box(
-                        modifier = Modifier
-                            .size(width = 40.dp, height = 28.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(autoColor),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text("自动分配", style = MiuixTheme.textStyles.footnote1, color = scheme.onSurfaceVariantSummary)
-                }
             }
             hint?.let {
                 Text(it, style = MiuixTheme.textStyles.footnote1, color = scheme.primary, modifier = Modifier.padding(start = 8.dp))
@@ -654,20 +647,14 @@ private fun ScheduleEventEditor(
                     }
                 }
             }
-            // 第 168 轮：与课程页统一，始终显示「删除全部」并清空全部日程（含系统日历）
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(
-                        if (com.lanhang.miuix.ui.miuix.isDarkTheme()) Color.White.copy(alpha = 0.04f)
-                        else Color.Black.copy(alpha = 0.04f),
-                    )
-                    .clickable { confirmDeleteAll = true },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("删除全部", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = Color(0xFFF44336))
+            // 第 179 轮：删掉原来那段独立的「纯红字 + 20dp 圆角 Box」，改为与课程页共用的
+            // [NexioDeleteAllButton]，并放进 [RevealSlot] ——与上面的 SectionCard 共用同一个
+            // RevealIndexCounter，排在最后一张卡片之后，跟卡片一起上浮渐显 + 散焦收敛。
+            RevealSlot {
+                com.lanhang.miuix.schedule.nexio.NexioDeleteAllButton(
+                    isDark = com.lanhang.miuix.ui.miuix.isDarkTheme(),
+                    label = "删除全部",
+                ) { confirmDeleteAll = true }
             }
             Spacer(Modifier.height(24.dp))
         }
@@ -679,6 +666,7 @@ private fun ScheduleEventEditor(
                     com.lanhang.miuix.ui.miuix.MiuixDialogSpec(
                         title = "删除全部日程",
                         summary = "确定要删除全部日程吗？\n系统日历中对应的日程也会一并删除，此操作不可撤销。",
+                        backdrop = hostBackdrop,
                         actions = listOf(
                             "取消" to {},
                             "删除全部" to { onDeleteAll() },
@@ -746,7 +734,7 @@ private fun EditorTopBar(
             contentAlignment = Alignment.Center,
         ) {
             top.yukonga.miuix.kmp.basic.Icon(
-                imageVector = top.yukonga.miuix.kmp.icon.MiuixIcons.Normal.Close,
+                imageVector = symbolIcon(MiuixIcons.Symbol.Close),
                 contentDescription = "关闭",
                 tint = iconTint,
                 modifier = Modifier.size(24.dp),
@@ -783,7 +771,7 @@ private fun EditorTopBar(
             contentAlignment = Alignment.Center,
         ) {
             top.yukonga.miuix.kmp.basic.Icon(
-                imageVector = top.yukonga.miuix.kmp.icon.MiuixIcons.Ok,
+                imageVector = symbolIcon(MiuixIcons.Symbol.Ok),
                 contentDescription = "确定",
                 tint = iconTint,
                 modifier = Modifier.size(25.dp),
@@ -815,22 +803,27 @@ private fun EditorValueRow(label: String, value: String, onClick: () -> Unit) {
 
 private val DAY_LABELS = listOf("一", "二", "三", "四", "五", "六", "日")
 
+/**
+ * 第 179 轮：只参与卡片入场动画、本身不画卡片底。
+ *
+ * 「删除全部」这类独立控件要跟上面的卡片同一条时钟（同一个 RevealIndexCounter 递增、
+ * 同一个 LocalRevealVisible 控制退场），但它是按钮不是卡片，不能套 [SectionCard] 的实色底，
+ * 所以单独抽这一层。[SectionCard] 也复用它，保证两处取 index 的方式永远一致。
+ */
 @Composable
-private fun refreshRevealCounter(counter: com.lanhang.miuix.ui.miuix.RevealIndexCounter) {
-    // 每次父作用域（重新）组合前清零，子 SectionCard 按组合顺序从 0 递增取 index
-    counter.index = 0
+private fun RevealSlot(content: @Composable () -> Unit) {
+    val counter = com.lanhang.miuix.ui.miuix.LocalRevealIndexCounter.current
+    val idx = counter?.let { it.index++ } ?: 0
+    com.lanhang.miuix.ui.miuix.CardReveal(
+        visible = com.lanhang.miuix.ui.miuix.LocalRevealVisible.current,
+        index = idx,
+        content = content,
+    )
 }
 
 @Composable
 private fun SectionCard(content: @Composable () -> Unit) {
-    val scheme = MiuixTheme.colorScheme
-    val counter = com.lanhang.miuix.ui.miuix.LocalRevealIndexCounter.current
-    val idx = counter?.let { it.index++ } ?: 0
-    val visible = com.lanhang.miuix.ui.miuix.LocalRevealVisible.current
-    com.lanhang.miuix.ui.miuix.CardReveal(
-        visible = visible,
-        index = idx,
-    ) {
+    RevealSlot {
         // 第 163 轮：Nexio `AddCourseDialog` 卡片规范 —— 实色底 + G2 20dp 连续圆角 + 轻边光
         val isDark = com.lanhang.miuix.ui.miuix.isDarkTheme()
         val cardShape = remember { ContinuousRoundedRectangle(20.dp) }

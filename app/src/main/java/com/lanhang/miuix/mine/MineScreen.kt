@@ -1,5 +1,7 @@
 package com.lanhang.miuix.mine
 
+import com.lanhang.miuix.ui.miuix.symbolIcon
+
 import com.lanhang.miuix.ui.miuix.pressableRow
 import com.lanhang.miuix.ui.miuix.accentColor
 import androidx.compose.animation.AnimatedContent
@@ -61,6 +63,7 @@ import com.lanhang.miuix.net.StaffInfo
 import com.lanhang.miuix.profile.ProfileStackHost
 import com.lanhang.miuix.profile.ProfileStackState
 import com.lanhang.miuix.profile.ProfileStore
+import com.lanhang.miuix.session.AppLanguage
 import com.lanhang.miuix.session.Session
 import com.lanhang.miuix.settings.UpdateChecker
 import com.lanhang.miuix.settings.UpdatePrompt
@@ -76,35 +79,42 @@ import com.lanhang.miuix.ui.miuix.NexioSettingSearchBar
 import com.lanhang.miuix.ui.miuix.NexioThemePreviewCards
 import com.lanhang.miuix.ui.miuix.NexioUpdateHeroCard
 import com.lanhang.miuix.ui.miuix.NexioUpdateHeroCardContent
+import com.lanhang.miuix.ui.miuix.InlineMenuItem
+import com.lanhang.miuix.ui.miuix.NexioInlineMenu
+import com.lanhang.miuix.ui.miuix.NexioMaterialLevel
 import com.lanhang.miuix.ui.miuix.NexioMotion
+import com.lanhang.miuix.ui.miuix.NexioStyle
 import com.lanhang.miuix.ui.miuix.SettingRow
 import com.lanhang.miuix.ui.miuix.SettingSwitchRow
 import com.lanhang.miuix.ui.miuix.MiuiNavStack
 import com.lanhang.miuix.ui.miuix.rememberPageListStates
 import com.lanhang.miuix.ui.miuix.showMiuixConfirm
+import com.lanhang.miuix.ui.shell.BottomBarInset
+import com.lanhang.miuix.ui.shell.BottomBarStyle
+import com.lanhang.miuix.ui.shell.BottomBarStyleStore
 import com.lanhang.miuix.ui.shell.ReportListScroll
 import com.lanhang.miuix.ui.shell.ScrollToTop
 import com.lanhang.miuix.ui.shell.animateScrollToTopSlow
 import com.lanhang.miuix.ui.shell.ShellState
 import com.lanhang.miuix.grades.GradesScreen
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.icon.extended.Notes
+import top.yukonga.miuix.kmp.icon.symbol.Notes
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Album
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
-import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.icon.extended.Community
-import top.yukonga.miuix.kmp.icon.extended.ContactsCircle
-import top.yukonga.miuix.kmp.icon.extended.GridView
-import top.yukonga.miuix.kmp.icon.extended.Info
-import top.yukonga.miuix.kmp.icon.extended.Weeks
-import top.yukonga.miuix.kmp.icon.extended.Scan
-import top.yukonga.miuix.kmp.icon.extended.Settings
-import top.yukonga.miuix.kmp.icon.extended.Tasks
+import top.yukonga.miuix.kmp.icon.symbol.Album
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.Close
+import top.yukonga.miuix.kmp.icon.symbol.Community
+import top.yukonga.miuix.kmp.icon.symbol.ContactsCircle
+import top.yukonga.miuix.kmp.icon.symbol.GridView
+import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.icon.symbol.Weeks
+import top.yukonga.miuix.kmp.icon.symbol.Scan
+import top.yukonga.miuix.kmp.icon.symbol.Settings
+import top.yukonga.miuix.kmp.icon.symbol.Tasks
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.core.graphics.drawable.toBitmap
@@ -217,6 +227,8 @@ data class MineUiState(
     val proto: String = "--",
     val themeLabel: String = "",
     val materialLabel: String = "",
+    /** 第 186 轮：底栏形态（贴边 / 悬浮）的当前文案 */
+    val bottomBarLabel: String = "",
     val languageLabel: String = "",
     // 身份码
     val idCard: IdCardUiState = IdCardUiState(),
@@ -301,6 +313,8 @@ fun MineScreen(
     /** 外观就地二级菜单的选中回调 */
     onThemeMode: (String) -> Unit = {},
     onMaterialLevel: (com.lanhang.miuix.ui.miuix.NexioMaterialLevel) -> Unit = {},
+    /** 第 186 轮：外观页切换底栏形态（贴边 / 悬浮） */
+    onBottomBarStyle: (com.lanhang.miuix.ui.shell.BottomBarStyle) -> Unit = {},
     onLanguageMode: (String) -> Unit = {},
     onExport: () -> Unit,
     onDebugSchedule: () -> Unit,
@@ -425,7 +439,14 @@ fun MineScreen(
         pageBackground = colorResource(R.color.page_bg),
         // 仅在关于页且卡片翻开时暂停页面栈预测性返回（交给 BackHandler 合卡）；
         // 在完整更新日志页仍开启预测性返回，保证手势返回正常跟手
-        onBack = if (heroOpen && state.page == MinePage.ABOUT) null else onBack,
+        // 第 182 轮：根页也不要接管。MineFragment#goBack 在 `stack.size <= 1` 时直接 return，
+        // 无条件传 onBack 会让根页的返回手势：播完一段「页面没变」的假转场、然后什么都不发生，
+        // 连「退出应用」都被吞掉。根页传 null，交回系统。
+        onBack = when {
+            heroOpen && state.page == MinePage.ABOUT -> null
+            state.page == MinePage.ROOT -> null
+            else -> onBack
+        },
     ) { pageKey: Any ->
         val page = pageKey as Int
         // 每页自带不透明底色：推入/退出时两页会重叠，透明根会透出下面那一页
@@ -660,7 +681,7 @@ fun MineScreen(
                             } else null
                         },
                     state = aboutListState,
-                    contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp + BottomBarInset.extra),
                 ) {
                     settingsAboutItems(
                         state = state,
@@ -752,7 +773,7 @@ fun MineScreen(
 
             else -> {
                 val mineListState = pageLists.of(page)
-                // 第 161 轮：外观页二级菜单按 Nexio 液态玻璃菜单（com.kyant.backdrop）原样移植——
+                // 第 161 轮：二级菜单按 Nexio 液态玻璃菜单（com.kyant.backdrop）原样移植 ——
                 // 页面内容层挂 layerBackdrop 供菜单玻璃实时采样，菜单浮层作为兄弟节点画在最上层
                 val glassBackdrop = rememberLayerBackdrop()
                 var inlineMenuKey by remember { mutableStateOf<String?>(null) }
@@ -766,7 +787,7 @@ fun MineScreen(
                 LazyColumn(
                     modifier = pageModifier.layerBackdrop(glassBackdrop),
                     state = mineListState,
-                    contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp + BottomBarInset.extra),
                 ) {
                     when (page) {
                         MinePage.SETTINGS -> settingsDirectoryItems(
@@ -796,6 +817,7 @@ fun MineScreen(
                             onLanguage = onLanguage,
                             onThemeMode = onThemeMode,
                             onMaterialLevel = onMaterialLevel,
+                            onBottomBarStyle = onBottomBarStyle,
                             onLanguageMode = onLanguageMode,
                         )
 
@@ -819,50 +841,66 @@ fun MineScreen(
                         )
                     }
                 }
-                // 第 161 轮：外观页二级菜单浮层（Nexio LiquidGlassDropdownMenu 原样移植）
+
+                // 第 198 轮（用户纠正：「我要求你仿照nexio课程表做文字动画的呼应，为什么直接把二级菜单改没了」）：
+                // 二级菜单**必须仍是浮层液态玻璃菜单**，第 197 轮改成就地展开是错的方向。
+                // 第 200 轮（用户：「撤销改动 恢复到二级菜单正常的状态，不要试图修改摘要文字」）：
+                // 行内文字一律不动，这里只保留浮层菜单本身。
                 val mk = inlineMenuKey
                 val ma = inlineMenuAnchor
-                if (mk != null && ma != null) {
+                var lastMenuKey by remember { mutableStateOf<String?>(null) }
+                var lastMenuAnchor by remember { mutableStateOf<Rect?>(null) }
+                // 收起动画期间 visible 已为 false，靠这两个「最后值」把面板内容画完
+                LaunchedEffect(mk, ma) {
+                    if (mk != null && ma != null) {
+                        lastMenuKey = mk
+                        lastMenuAnchor = ma
+                    }
+                }
+                val menuKey = mk ?: lastMenuKey
+                val menuAnchor = ma ?: lastMenuAnchor
+                if (menuKey != null && menuAnchor != null) {
                     val zhMenu = java.util.Locale.getDefault().language == "zh"
-                    val inlineItems = when (mk) {
+                    val inlineItems = when (menuKey) {
                         "theme" -> listOf(
-                            com.lanhang.miuix.ui.miuix.InlineMenuItem("system", if (zhMenu) "跟随系统" else "System"),
-                            com.lanhang.miuix.ui.miuix.InlineMenuItem("light", if (zhMenu) "浅色模式" else "Light"),
-                            com.lanhang.miuix.ui.miuix.InlineMenuItem("dark", if (zhMenu) "深色模式" else "Dark"),
+                            InlineMenuItem("system", stringResource(R.string.settings_theme_system)),
+                            InlineMenuItem("light", stringResource(R.string.settings_theme_light)),
+                            InlineMenuItem("dark", stringResource(R.string.settings_theme_dark)),
                         )
-                        "material" -> com.lanhang.miuix.ui.miuix.NexioMaterialLevel.entries.map {
-                            com.lanhang.miuix.ui.miuix.InlineMenuItem(
-                                it.name,
-                                if (zhMenu) it.labelZh else it.labelEn,
-                            )
+                        "material" -> NexioMaterialLevel.entries.map {
+                            InlineMenuItem(it.name, if (zhMenu) it.labelZh else it.labelEn)
                         }
-                        "language" -> com.lanhang.miuix.session.AppLanguage.options.map {
-                            com.lanhang.miuix.ui.miuix.InlineMenuItem(
-                                it,
-                                stringResource(com.lanhang.miuix.session.AppLanguage.labelRes(it)),
-                            )
+                        "bottomBar" -> BottomBarStyle.entries.map {
+                            InlineMenuItem(it.name, if (zhMenu) it.labelZh else it.labelEn)
+                        }
+                        "language" -> AppLanguage.options.map {
+                            InlineMenuItem(it, stringResource(AppLanguage.labelRes(it)))
                         }
                         else -> emptyList()
                     }
-                    val inlineSelected = when (mk) {
-                        "theme" -> com.lanhang.miuix.session.Session.themeMode
-                        "material" -> com.lanhang.miuix.ui.miuix.NexioStyle.level.name
-                        "language" -> com.lanhang.miuix.session.Session.language
+                    val menuSelected = when (menuKey) {
+                        "theme" -> Session.themeMode
+                        "material" -> NexioStyle.level.name
+                        "bottomBar" -> BottomBarStyleStore.style.name
+                        "language" -> Session.language
                         else -> ""
                     }
-                    com.lanhang.miuix.ui.miuix.NexioInlineMenu(
-                        visible = true,
+                    NexioInlineMenu(
+                        visible = mk != null && ma != null,
                         items = inlineItems,
-                        selectedKey = inlineSelected,
+                        selectedKey = menuSelected,
                         backdrop = glassBackdrop,
-                        anchorRect = ma,
-                        onSelect = { k ->
-                            when (mk) {
-                                "theme" -> onThemeMode(k)
+                        anchorRect = menuAnchor,
+                        onSelect = { key ->
+                            when (menuKey) {
+                                "theme" -> onThemeMode(key)
                                 "material" -> runCatching {
-                                    onMaterialLevel(com.lanhang.miuix.ui.miuix.NexioMaterialLevel.valueOf(k))
+                                    onMaterialLevel(NexioMaterialLevel.valueOf(key))
                                 }
-                                "language" -> onLanguageMode(k)
+                                "bottomBar" -> runCatching {
+                                    onBottomBarStyle(BottomBarStyle.valueOf(key))
+                                }
+                                "language" -> onLanguageMode(key)
                             }
                         },
                         onDismiss = { inlineMenuKey = null },
@@ -956,7 +994,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mineRootItems(
                     }
                 }
                 Icon(
-                    imageVector = MiuixIcons.ChevronForward,
+                    imageVector = symbolIcon(MiuixIcons.Symbol.ChevronForward),
                     contentDescription = null,
                     tint = MiuixTheme.colorScheme.onBackgroundVariant,
                     modifier = Modifier.size(20.dp),
@@ -969,7 +1007,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mineRootItems(
     item("grades") {
         NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
             MineRow(
-                icon = MiuixIcons.Notes,
+                icon = symbolIcon(MiuixIcons.Symbol.Notes),
                 tint = accentColor(Color(0xFF3B7DD8)),
                 title = stringResource(R.string.tab_grades),
                 summary = stringResource(R.string.mine_grades_summary),
@@ -1013,14 +1051,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mineRootItems(
     item("idAlbum") {
         NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
             MineRow(
-                icon = MiuixIcons.Scan,
+                icon = symbolIcon(MiuixIcons.Symbol.Scan),
                 tint = accentColor(Color(0xFF8A63D2)),
                 title = stringResource(R.string.mine_idcard),
                 summary = stringResource(R.string.mine_idcard_summary),
                 onClick = onOpenIdCard,
             )
             MineRow(
-                icon = MiuixIcons.Album,
+                icon = symbolIcon(MiuixIcons.Symbol.Album),
                 tint = accentColor(Color(0xFFE8894A)),
                 title = stringResource(R.string.mine_album),
                 summary = stringResource(R.string.mine_album_summary),
@@ -1032,14 +1070,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mineRootItems(
     item("settingsAbout") {
         NexioSettingCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
             MineRow(
-                icon = MiuixIcons.Settings,
+                icon = symbolIcon(MiuixIcons.Symbol.Settings),
                 tint = accentColor(Color(0xFF6E7B8B)),
                 title = stringResource(R.string.mine_settings),
                 summary = null,
                 onClick = onOpenSettings,
             )
             MineRow(
-                icon = MiuixIcons.Info,
+                icon = symbolIcon(MiuixIcons.Symbol.Info),
                 tint = accentColor(Color(0xFF2FA39A)),
                 title = stringResource(R.string.mine_about),
                 summary = stringResource(R.string.settings_about_version, state.version),
@@ -1129,7 +1167,7 @@ private fun MineRow(
             Spacer(Modifier.width(8.dp))
         }
         Icon(
-            imageVector = MiuixIcons.ChevronForward,
+            imageVector = symbolIcon(MiuixIcons.Symbol.ChevronForward),
             contentDescription = null,
             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             modifier = Modifier.size(20.dp),
@@ -1174,7 +1212,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsDirectoryItem
         val notifySummary = ImSupport.notifySummary(ctx)
         val showAppearance = hit(
             stringResource(R.string.settings_appearance), state.themeLabel,
-            "主题", "材质", "语言", "深色", "浅色", "外观", "theme", "material", "language",
+            "主题", "材质", "语言", "深色", "浅色", "外观", "底栏", "悬浮", "theme", "material", "language", "bottom",
         )
         val showTools = hit(
             stringResource(R.string.settings_schedule_tools), stringResource(R.string.settings_tools_summary),
@@ -1195,7 +1233,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsDirectoryItem
                     SettingRow(
                         title = stringResource(R.string.settings_appearance),
                         summary = state.themeLabel,
-                        icon = MiuixIcons.Settings,
+                        icon = symbolIcon(MiuixIcons.Symbol.Settings),
                         iconTint = Color(0xFF3482FF),
                         onClick = onOpenAppearance,
                     )
@@ -1204,7 +1242,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsDirectoryItem
                     SettingRow(
                         title = stringResource(R.string.settings_schedule_tools),
                         summary = stringResource(R.string.settings_tools_summary),
-                        icon = MiuixIcons.Weeks,
+                        icon = symbolIcon(MiuixIcons.Symbol.Weeks),
                         iconTint = Color(0xFFFF5A4E),
                         onClick = onOpenTools,
                     )
@@ -1213,7 +1251,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsDirectoryItem
                     SettingRow(
                         title = stringResource(R.string.class_reminder_title),
                         summary = reminderSummary,
-                        icon = MiuixIcons.Notes,
+                        icon = symbolIcon(MiuixIcons.Symbol.Notes),
                         iconTint = Color(0xFF34C759),
                         onClick = onOpenClassReminder,
                     )
@@ -1222,7 +1260,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsDirectoryItem
                     SettingRow(
                         title = stringResource(R.string.notify_settings_title),
                         summary = notifySummary,
-                        icon = MiuixIcons.Community,
+                        icon = symbolIcon(MiuixIcons.Symbol.Community),
                         iconTint = Color(0xFF8B5CF6),
                         onClick = onOpenNotifySettings,
                     )
@@ -1240,7 +1278,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsDirectoryItem
                 SettingRow(
                     title = stringResource(R.string.moments_filter_title),
                     summary = momentsSummary,
-                    icon = MiuixIcons.GridView,
+                    icon = symbolIcon(MiuixIcons.Symbol.GridView),
                     iconTint = Color(0xFFFF9500),
                     onClick = onOpenMomentsFilter,
                 )
@@ -1261,7 +1299,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsDirectoryItem
                     SettingRow(
                         title = stringResource(R.string.settings_account),
                         value = state.account,
-                        icon = MiuixIcons.ContactsCircle,
+                        icon = symbolIcon(MiuixIcons.Symbol.ContactsCircle),
                         iconTint = Color(0xFF3482FF),
                     )
                 }
@@ -1269,7 +1307,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsDirectoryItem
                     SettingRow(
                         title = stringResource(R.string.account_security_title),
                         summary = stringResource(R.string.privacy_control_summary),
-                        icon = MiuixIcons.Info,
+                        icon = symbolIcon(MiuixIcons.Symbol.Info),
                         iconTint = Color(0xFF5C8DFF),
                         onClick = onOpenAccountSecurity,
                     )
@@ -1278,7 +1316,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsDirectoryItem
                     SettingRow(
                         title = stringResource(R.string.action_logout),
                         summary = stringResource(R.string.settings_logout_summary),
-                        icon = MiuixIcons.Close,
+                        icon = symbolIcon(MiuixIcons.Symbol.Close),
                         iconTint = Color(0xFFFF5A4E),
                         onClick = onLogout,
                     )
@@ -1294,7 +1332,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsDirectoryItem
             val notifySummary = ImSupport.notifySummary(ctx)
             val any = hit(
                 stringResource(R.string.settings_appearance), state.themeLabel,
-                "主题", "材质", "语言", "深色", "浅色", "外观", "theme", "material", "language",
+                "主题", "材质", "语言", "深色", "浅色", "外观", "底栏", "悬浮", "theme", "material", "language", "bottom",
             ) || hit(
                 stringResource(R.string.settings_schedule_tools), stringResource(R.string.settings_tools_summary),
                 "导出", "ics", "csv", "调试", "课表", "export",
@@ -1333,6 +1371,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsDirectoryItem
 
 private fun androidx.compose.foundation.lazy.LazyListScope.settingsAppearanceItems(
     state: MineUiState,
+    /** 二级菜单触发区上报（key + 触发区矩形），浮层由 MineScreen 顶层渲染 */
     onOpenMenu: (String, Rect) -> Unit,
     onTheme: () -> Unit,
     onThemePreset: (Boolean) -> Unit,
@@ -1340,6 +1379,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsAppearanceIte
     onLanguage: () -> Unit,
     onThemeMode: (String) -> Unit,
     onMaterialLevel: (com.lanhang.miuix.ui.miuix.NexioMaterialLevel) -> Unit,
+    /** 第 186 轮：底栏形态（贴边 / 悬浮），与材质一样走就地二级菜单 */
+    onBottomBarStyle: (com.lanhang.miuix.ui.shell.BottomBarStyle) -> Unit,
     onLanguageMode: (String) -> Unit,
 ) {
     // 第 124 轮：按 Nexio「应用个性化」复刻 —— 浅/深双预览卡 + 无分隔线分组卡片
@@ -1349,7 +1390,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsAppearanceIte
             onSelect = onThemePreset,
         )
     }
-    // 第 161 轮：二级菜单改为 Nexio 液态玻璃菜单原样移植（浮层在页面顶层，这里只上报触发区矩形）
+    // 第 161 轮：二级菜单为 Nexio 液态玻璃菜单原样移植（浮层在页面顶层，这里只上报触发区矩形）。
+    // 第 200 轮（用户：「撤销改动 恢复到二级菜单正常的状态，不要试图修改摘要文字」）：
+    // 行内文字一律不动，只保留浮层菜单本身。
     item("appearance") {
         val density = androidx.compose.ui.platform.LocalDensity.current
         val bounds = remember { androidx.compose.runtime.mutableStateMapOf<String, Rect>() }
@@ -1386,6 +1429,15 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsAppearanceIte
                 onClick = { openMenu("material") },
                 modifier = rowMod("material"),
             )
+            // 第 186 轮：底栏形态（贴边 / 悬浮），与材质同一种浮层二级菜单
+            SettingRow(
+                title = stringResource(R.string.settings_bottom_bar_title),
+                value = state.bottomBarLabel.ifBlank {
+                    stringResource(R.string.settings_bottom_bar_summary)
+                },
+                onClick = { openMenu("bottomBar") },
+                modifier = rowMod("bottomBar"),
+            )
             SettingRow(
                 title = stringResource(R.string.settings_language),
                 value = state.languageLabel,
@@ -1417,14 +1469,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsToolsItems(
             SettingRow(
                 title = stringResource(R.string.settings_export_schedule),
                 summary = stringResource(R.string.settings_export_schedule_subtitle),
-                icon = MiuixIcons.Album,
+                icon = symbolIcon(MiuixIcons.Symbol.Album),
                 iconTint = Color(0xFFFF9500),
                 onClick = onExport,
             )
             SettingRow(
                 title = stringResource(R.string.menu_debug_schedule),
                 summary = stringResource(R.string.settings_debug_summary),
-                icon = MiuixIcons.Settings,
+                icon = symbolIcon(MiuixIcons.Symbol.Settings),
                 iconTint = Color(0xFF3482FF),
                 onClick = onDebugSchedule,
             )
